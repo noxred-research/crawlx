@@ -34,6 +34,8 @@ for production use.
 
 - Embedders implementing `NavigationGuard`: `check_subresource` gains a `ResourceKind` argument and the trait gains
   `vets_frame_sessions` (breaking for implementors; see *Added*).
+- Embedders: `crawlx_core::time::Timestamp` is no longer a `chrono::DateTime<Utc>`; use the `crawlx_core::time`
+  facade (see *Changed*).
 - Back-off after `429`/`503` changes by default. To keep the 0.2.0 curve, set `politeness.backoffProfile` to
   `"conservative"` (or pass `--backoff-profile conservative`).
 - `scope.jsonEndpoints` defaults to `true`; `--compat-defaults` sets it to `false`.
