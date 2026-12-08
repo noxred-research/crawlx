@@ -194,14 +194,16 @@ project is pre-1.0; minor versions may contain breaking changes.
 
 - `calamine` 0.38.0 to 0.39.0 (RUSTSEC-2026-0628). The binary readers (`.xls`, `.xlsb`) trusted offsets,
   lengths and counts read from the file, so a crafted spreadsheet could panic the parser or drive an unbounded
-  allocation; the `/parse` upload endpoint and `crawlx-extract` parse untrusted spreadsheets. The panic was
+  allocation; `POST /compat/v2/parse` and `crawlx-extract` parse untrusted spreadsheets. The panic was
   contained as an `Internal` parse error, the allocation was not. The workspace requirement is now `0.39`, with no
   API change for CrawlX. `crates/crawlx-extract/tests/parse.rs` (`xls_sheet_offset_past_the_stream_is_a_typed_refusal`)
   feeds an `.xls` whose BoundSheet8 offset lies past the workbook stream and fails with 0.38.0.
 - `serde_json` 1.0.154 to 1.0.157 (RUSTSEC-2026-0649, RUSTSEC-2026-0650, RUSTSEC-2026-0659) and `pin-project-lite`
-  0.2.17 to 0.2.19 (0.2.17 is yanked). CrawlX does not enable `serde_json`'s `raw_value` feature, which the first
-  two findings need. The lockfile no longer reports any of them, and `cargo deny --locked check` passes without
-  an ignore.
+  0.2.17 to 0.2.19 (0.2.17 is yanked). No CrawlX crate asks for `serde_json`'s `raw_value` feature, which the first
+  two findings need, but `axum` and `sqlx` enable it for the whole build, and CrawlX parses JSON from fetched pages
+  into `serde_json::Value` (JSON-LD blocks, response bodies): the input RUSTSEC-2026-0650 describes, a stack
+  overflow. No CrawlX code deserializes a `RawValue` (RUSTSEC-2026-0649). The lockfile no longer reports any of
+  them, and `cargo deny --locked check` passes without an ignore.
 - `url` 2.5.8 to 2.5.9 (RUSTSEC-2026-0592, GHSA-hrj5-67jp-wqp9); the workspace requirement is now `2.5.9`. `Url::origin()` on a `blob:` URL recursed once per `blob:` prefix, so a URL such as `blob:blob:...https://example.com/` with 10 000 prefixes (it parses) overflowed the stack and aborted the process; CrawlX calls `origin()` on URLs taken from fetched pages. 2.5.9 returns an opaque origin for any inner scheme other than `http`, `https` and `file`. `crates/crawlx-url/tests/url_origin_blob.rs` calls `origin()` on such a URL in a 256 KiB thread and fails (SIGABRT) with 2.5.8. A `cargo deny` or `cargo audit` run with an advisory database from 2026-11-22 or later reports the older release. 2.5.9 also percent-encodes `^` in paths (`https://h/a^b` serialises as `https://h/a%5Eb`), so a canonical URL or frontier key that contains `^` changes; no URL in this repository's tests has one.
 - `tests/sdk` pins `zod` 4.6.7 through an npm `overrides` entry. The official Node SDK under test asks
   for `zod` 3.x, and every 3.x release is affected by GHSA-mrhx-c7xc-m3w5 (memory exhaustion on oversized

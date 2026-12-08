@@ -768,8 +768,8 @@ fn xls_sheet_offset_past_the_stream_is_a_typed_refusal() {
         );
         assert!(!is_internal(&r), "sheet offset {offset:#x}: parser panicked");
         assert!(
-            r.is_err(),
-            "sheet offset {offset:#x} must not parse as a workbook"
+            matches!(r, Err(ParseError::Corrupt { format: "xls", .. })),
+            "sheet offset {offset:#x} must be refused as a corrupt xls"
         );
     }
 }
