@@ -313,6 +313,12 @@ fn biff(id: u16, data: &[u8]) -> Vec<u8> {
 }
 
 fn xls() -> Vec<u8> {
+    xls_with_sheet_offset(None)
+}
+
+/// The `xls()` workbook, optionally with the BoundSheet8 `lbPlyPos` (the stream offset of the sheet's
+/// BOF) replaced by `sheet_offset`.
+fn xls_with_sheet_offset(sheet_offset: Option<u32>) -> Vec<u8> {
     let bof = |dt: u16| {
         let mut d = Vec::new();
         d.extend_from_slice(&0x0600u16.to_le_bytes());
@@ -341,7 +347,8 @@ fn xls() -> Vec<u8> {
         + sst_rec.len()
         + biff(0x000A, &[]).len();
     let mut bs = Vec::new();
-    bs.extend_from_slice(&u32::try_from(globals_len).unwrap().to_le_bytes());
+    let sheet_pos = sheet_offset.unwrap_or_else(|| u32::try_from(globals_len).unwrap());
+    bs.extend_from_slice(&sheet_pos.to_le_bytes());
     bs.extend_from_slice(&0u16.to_le_bytes());
     bs.push(u8::try_from(name.len()).unwrap());
     bs.push(0);
@@ -745,6 +752,26 @@ fn xlsb_round_trip() {
         "{}",
         d.markdown
     );
+}
+
+/// RUSTSEC-2026-0628: calamine before 0.39 sliced the workbook stream at the BoundSheet8 offset
+/// unchecked, so a crafted `.xls` panicked the parser. The panic was contained as `Internal`; the
+/// fixed reader refuses the file with a typed, non-internal error instead.
+#[test]
+fn xls_sheet_offset_past_the_stream_is_a_typed_refusal() {
+    for offset in [u32::MAX, 0x7FFF_FFFF, 1 << 20] {
+        let r = parse_document(
+            &xls_with_sheet_offset(Some(offset)),
+            Some("crafted.xls"),
+            None,
+            &ParseLimits::default(),
+        );
+        assert!(!is_internal(&r), "sheet offset {offset:#x}: parser panicked");
+        assert!(
+            r.is_err(),
+            "sheet offset {offset:#x} must not parse as a workbook"
+        );
+    }
 }
 
 #[test]
