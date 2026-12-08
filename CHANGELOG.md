@@ -8,6 +8,41 @@ project is pre-1.0; minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-08
+
+Third source release. Distribution is unchanged: the GitHub repository and the tagged source
+archive, with a CycloneDX SBOM and `SHA256SUMS`; no binaries, container images or crates.io packages
+are published. Production qualification is still in progress: the release-gate checklist in
+`docs/ops/release-gates.md` has not been measured for this release (a tag run has no producer jobs
+and records no soak, flake window, restore drill or model calibration), so do not treat it as qualified
+for production use.
+
+### Highlights
+
+- Browser plane: opt-in `safety.robotsScope` extends `robots.txt` to embedded frames and subresources, a
+  failed page fails only that state instead of the whole run, and the page's own `window` property names reach
+  technology detection.
+- Static plane: links and metadata of a page the parser refuses are recovered, same-origin URLs named by JSON
+  responses are admitted, and the `X-Robots-Tag` header is recorded. Pages between 1 MiB and 8 MiB no longer
+  fail with a varying `extract_failed`.
+- Politeness: back-off after `429`/`503` is gentler by default (`politeness.backoffProfile = "balanced"`).
+- Opt-in `soft_404` host check (`scope.hostChecks`) and five bot-defence entries in the technology catalog.
+- Dependencies: `chrono` and `chrono-tz` are removed, `url` 2.5.9, `sqlx` 0.9.1, `libsqlite3-sys` 0.40.0, and the
+  remaining advisory findings of `Cargo.lock` are gone.
+
+### Upgrade notes
+
+- Embedders implementing `NavigationGuard`: `check_subresource` gains a `ResourceKind` argument and the trait gains
+  `vets_frame_sessions` (breaking for implementors; see *Added*).
+- Back-off after `429`/`503` changes by default. To keep the 0.2.0 curve, set `politeness.backoffProfile` to
+  `"conservative"` (or pass `--backoff-profile conservative`).
+- `scope.jsonEndpoints` defaults to `true`; `--compat-defaults` sets it to `false`.
+- The extension filter no longer drops sitemap documents, so an allow list in `scope.extensionMatch` no longer
+  needs `xml` or `gz` for sitemaps.
+- YAML configuration files are read by `serde-saphyr`: merge keys (`<<`) are applied, `.inf` and `.nan` are refused,
+  and error texts for malformed YAML differ.
+- The default `CRAWLX_PARSER_HELPER_ADDRESS_SPACE_BYTES` is 2 GiB, and helper limits scale with the input size.
+
 ### Added
 
 - `safety.robotsScope` (`document` | `frames` | `all`, default `document`) extends `robots.txt` in the browser
@@ -1294,6 +1329,7 @@ third-party product names outside the documented exceptions.
 - `SECURITY.md` gains response-time targets, safe-harbor terms, scope lists and release verification;
   new `CODE_OF_CONDUCT.md`; YAML issue forms for bugs, feature requests and questions.
 
-[Unreleased]: https://github.com/noxred-research/crawlx/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/noxred-research/crawlx/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/noxred-research/crawlx/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/noxred-research/crawlx/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/noxred-research/crawlx/releases/tag/v0.1.0
