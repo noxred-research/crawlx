@@ -74,7 +74,7 @@ quick-xml = "0.42"
 # (no rayon/chrono default features); `cfb`: OLE2 containers of legacy `.doc`/`.ppt`.
 zip = { version = "9", default-features = false, features = ["deflate"] }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
-calamine = { version = "0.38", default-features = false }
+calamine = { version = "0.39", default-features = false }
 lopdf = { version = "0.46", default-features = false }
 cfb = "0.16"
 encoding_rs = "0.8"
