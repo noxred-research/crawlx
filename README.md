@@ -9,7 +9,7 @@
 
 Map the real attack surface of modern web applications, on systems you own or are explicitly authorized to test.
 
-[![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](LICENSE) [![CI](https://github.com/noxred-research/crawlx/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/noxred-research/crawlx/actions/workflows/ci.yml) [![Version 0.2.0](https://img.shields.io/badge/version-0.2.0-informational)](CHANGELOG.md) [![Rust 1.97.1](https://img.shields.io/badge/rust-1.97.1-orange?logo=rust)](rust-toolchain.toml) [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)](CONTRIBUTING.md) [![Security policy](https://img.shields.io/badge/security-policy-informational?logo=github)](SECURITY.md)
+[![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](LICENSE) [![CI](https://github.com/noxred-research/crawlx/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/noxred-research/crawlx/actions/workflows/ci.yml) [![Version 0.3.0](https://img.shields.io/badge/version-0.3.0-informational)](CHANGELOG.md) [![Rust 1.97.1](https://img.shields.io/badge/rust-1.97.1-orange?logo=rust)](rust-toolchain.toml) [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen)](CONTRIBUTING.md) [![Security policy](https://img.shields.io/badge/security-policy-informational?logo=github)](SECURITY.md)
 
 [Why CrawlX](#why-crawlx) · [Features](#features) · [Install](#install) · [Quick start](#quick-start) · [Output](#output) · [How it works](#how-it-works) · [CLI](#command-line-overview) · [Integrations](#integrations) · [Responsible use](#responsible-use) · [Security](#security) · [Docs](#documentation)
 
@@ -78,10 +78,10 @@ Details: [safety model](docs/design/safety-model.md) · [SECURITY.md](SECURITY.m
 
 <a id="release-status"></a>
 
-> **Status:** pre-1.0 (0.2.0). Production qualification is in progress. Do not deploy this checkout as a
+> **Status:** pre-1.0 (0.3.0). Production qualification is in progress. Do not deploy this checkout as a
 > public service or use it for sensitive authenticated sessions. The first distribution is this
 > repository and tagged source releases; no binaries, images or crates.io packages are published. The
-> release-gate checklist has not been measured for 0.2.0. Release-specific limitations are listed in the
+> release-gate checklist has not been measured for 0.3.0. Release-specific limitations are listed in the
 > [changelog](CHANGELOG.md), and open work in the [roadmap](docs/roadmap.md).
 
 ## Features
@@ -151,7 +151,7 @@ cargo build --release -p crawlx-cli          # binary: target/release/crawlx
 
 The pinned Rust toolchain (1.97.1, see [`rust-toolchain.toml`](rust-toolchain.toml)) installs through
 `rustup`. Dynamic and hybrid crawls also need the pinned Chromium, below. To build a release, clone it with
-`git clone --branch v0.2.0 https://github.com/noxred-research/crawlx.git`, and check the archive against
+`git clone --branch v0.3.0 https://github.com/noxred-research/crawlx.git`, and check the archive against
 `SHA256SUMS` as described in [SECURITY.md](SECURITY.md#verifying-a-release).
 
 </details>
