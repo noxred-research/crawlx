@@ -324,6 +324,14 @@ out/
 ]
 ```
 
+Each file of that bundle is published on its own: staged beside its final name as an owner-only
+(`0600` on Unix) file, synced, then renamed into place, so a reader never sees a half-written file and
+a failed write keeps the previous file. An existing file is replaced, and a symlink at that name is
+replaced rather than followed. The directory as a whole is not atomic: `report.json` is written last,
+so treat a bundle whose `report.json` is missing or older than its pages as incomplete. A crash can
+leave a `.tmp*` staging file. The mode is the only protection set; no Windows ACL is applied, and the
+`--jsonl`, `-o` and `--error-log` files keep their existing behavior.
+
 `--jsonl` also writes one record per page to `results.jsonl` (or `-o FILE`). Each record has a
 `timestamp`, a `request` (`method`, `endpoint`, `tag`, `attribute`, `source`, ...) and a `response`
 (`status_code`, `headers`, `body`, `technologies`, ...). `--list-output-fields` prints every field name,
