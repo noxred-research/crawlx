@@ -711,7 +711,10 @@ jobs:
     # PRs, 30 min per target nightly. The targets also build on stable as stdin binaries
     # (`cargo check --manifest-path fuzz/Cargo.toml`), which the lint job does not cover.
     runs-on: [self-hosted, noxred]
-    timeout-minutes: ${{ github.event_name == 'schedule' && 360 || 60 }}
+    # 90, not 60: building the sanitizer fuzz workspace dominates the job (the fuzz step is ~56 min for
+    # 10 targets x 60 s; main 1ad68513 hit 60 min in the cache-save post step with every target run and no
+    # finding; the same job took 39 min on main 0c5d8b32 on the earlier runners).
+    timeout-minutes: ${{ github.event_name == 'schedule' && 360 || 90 }}
     needs: [authorize, unit]
     if: needs.authorize.outputs.ok == 'true'
     permissions:
