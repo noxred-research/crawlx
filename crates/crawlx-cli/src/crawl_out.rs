@@ -80,6 +80,28 @@ pub(crate) fn seed_dir(output: &Path, seed: &Url, seeds: usize) -> PathBuf {
     }
 }
 
+/// Publish one completed output file: staged beside `path` as an owner-only (`0600` on Unix)
+/// file, synced, then renamed over `path`, so a reader never sees a partial file and a failed
+/// write leaves the previous file in place. An existing file is replaced; a symlink at `path`
+/// is replaced, never followed. Atomicity is per file, not for the output directory, and the
+/// permission guarantee is the Unix mode only (no Windows ACL is set).
+///
+/// # Errors
+/// Staging, write, sync or rename failure; the staging file is removed.
+fn write_private(path: &Path, bytes: impl AsRef<[u8]>) -> anyhow::Result<()> {
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let mut staged = tempfile::NamedTempFile::new_in(parent)?;
+    staged.write_all(bytes.as_ref())?;
+    staged.as_file().sync_all()?;
+    staged.persist(path).map_err(|e| e.error)?;
+    #[cfg(unix)]
+    std::fs::File::open(parent)?.sync_all()?;
+    Ok(())
+}
+
 /// Write `pages/*.md`, `metadata.json`, `links.json` and `report.json`; returns the page files
 /// written. The request in `report.json` has its header and cookie values redacted.
 pub(crate) fn write_outputs(dir: &Path, request: &CreateCrawl, report: &RunReport) -> anyhow::Result<usize> {
@@ -99,7 +121,7 @@ pub(crate) fn write_outputs(dir: &Path, request: &CreateCrawl, report: &RunRepor
         let mut file = None;
         if let Some(md) = report.page_contents.get(i).and_then(|c| c.markdown.as_ref()) {
             let rel = format!("pages/{name}.md");
-            std::fs::write(dir.join(&rel), md).with_context(|| format!("writing {rel}"))?;
+            write_private(&dir.join(&rel), md).with_context(|| format!("writing {rel}"))?;
             written += 1;
             file = Some(rel);
         }
@@ -114,13 +136,17 @@ pub(crate) fn write_outputs(dir: &Path, request: &CreateCrawl, report: &RunRepor
         }));
         links.insert(page.url.url.to_string(), serde_json::json!(page.links));
     }
-    std::fs::write(dir.join("metadata.json"), serde_json::to_vec_pretty(&metadata)?)?;
-    std::fs::write(dir.join("links.json"), serde_json::to_vec_pretty(&links)?)?;
+    write_private(&dir.join("metadata.json"), serde_json::to_vec_pretty(&metadata)?)
+        .context("writing metadata.json")?;
+    write_private(&dir.join("links.json"), serde_json::to_vec_pretty(&links)?)
+        .context("writing links.json")?;
     let mut value = serde_json::to_value(report)?;
     if let Some(obj) = value.as_object_mut() {
         obj.insert("request".to_owned(), serde_json::to_value(request.redacted())?);
     }
-    std::fs::write(dir.join("report.json"), serde_json::to_vec_pretty(&value)?)?;
+    // The completion marker goes last: a bundle without a fresh `report.json` is not complete.
+    write_private(&dir.join("report.json"), serde_json::to_vec_pretty(&value)?)
+        .context("writing report.json")?;
     Ok(written)
 }
 
@@ -316,5 +342,53 @@ mod tests {
         assert_eq!(seed_dir(out, &a, 1), Path::new("out"));
         assert_eq!(seed_dir(out, &a, 2), Path::new("out/a-test-docs-x-1"));
         assert_eq!(slug(&Url::parse("https://a.test/").unwrap()), "a-test");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn published_file_is_owner_only_and_replaces_an_existing_one() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("report.json");
+        std::fs::write(&path, "old").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        write_private(&path, b"new").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"new");
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        let names: Vec<_> = std::fs::read_dir(dir.path()).unwrap().collect();
+        assert_eq!(names.len(), 1, "no staging file is left beside the output");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn published_file_replaces_a_symlink_without_following_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = dir.path().join("outside.txt");
+        std::fs::write(&outside, "keep").unwrap();
+        let path = dir.path().join("links.json");
+        std::os::unix::fs::symlink(&outside, &path).unwrap();
+        write_private(&path, b"{}").unwrap();
+        assert_eq!(
+            std::fs::read(&outside).unwrap(),
+            b"keep",
+            "the link target is untouched"
+        );
+        assert!(!std::fs::symlink_metadata(&path).unwrap().file_type().is_symlink());
+        assert_eq!(std::fs::read(&path).unwrap(), b"{}");
+    }
+
+    #[test]
+    fn failed_publication_keeps_the_destination_and_leaves_no_staging_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("metadata.json");
+        std::fs::create_dir(&path).unwrap();
+        std::fs::write(path.join("kept"), "x").unwrap();
+        assert!(write_private(&path, b"[]").is_err());
+        assert!(path.join("kept").is_file());
+        let names: Vec<_> = std::fs::read_dir(dir.path()).unwrap().collect();
+        assert_eq!(names.len(), 1, "the staging file is removed on failure");
     }
 }

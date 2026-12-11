@@ -8,6 +8,13 @@ project is pre-1.0; minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+### Changed
+
+- `crawlx crawl --output DIR` publishes `pages/*.md`, `metadata.json`, `links.json` and `report.json`
+  file by file: owner-only (`0600` on Unix), staged and renamed into place, a failed write leaves the previous
+  file and no staging file, and a symlink at the name is replaced instead of followed. `report.json` is written
+  last. The directory is not atomic as a whole.
+
 ## [0.3.0] - 2026-12-08
 
 Third source release. Distribution is unchanged: the GitHub repository and the tagged source

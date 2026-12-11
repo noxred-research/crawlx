@@ -867,6 +867,17 @@ async fn static_crawl_smoke_writes_files_and_prints_the_counter_block() {
     );
     assert_eq!(report["status"], "completed");
     assert_eq!(report["request"]["mode"], "static");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        for name in ["report.json", "metadata.json", "links.json"] {
+            assert_eq!(mode(&out_dir.join(name)), 0o600, "{name}");
+        }
+        for n in &md {
+            assert_eq!(mode(&out_dir.join("pages").join(n)), 0o600, "{n}");
+        }
+    }
     // the tracking-parameter duplicate and the robots-blocked page were not fetched
     let urls: Vec<&str> = metadata
         .as_array()
