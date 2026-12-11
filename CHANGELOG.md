@@ -8,6 +8,28 @@ project is pre-1.0; minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-11
+
+Patch source release. Distribution is unchanged: the GitHub repository and the tagged source
+archive, with a CycloneDX SBOM and `SHA256SUMS`; no binaries, container images or crates.io packages
+are published. Production qualification is still in progress: the release-gate checklist in
+`docs/ops/release-gates.md` has not been measured for this release (a tag run has no producer jobs
+and records no soak, flake window, restore drill or model calibration), so do not treat it as qualified
+for production use.
+
+### Highlights
+
+- `crawlx crawl --output DIR` now publishes its output files owner-only (`0600` on Unix), one file at a time.
+
+### Upgrade notes
+
+- Output files written by `crawlx crawl --output DIR` are created with mode `0600` on Unix; 0.3.0 created them
+  with the process default (the umask). Another user, group or service that read the bundle through its file
+  permissions loses that access: change the mode after the crawl (for example `chmod`) or run that reader as the
+  crawl's user. An existing file is replaced by a new `0600` file on the next crawl into the same directory.
+  No Windows ACL is applied. The `--jsonl`, `-o` and `--error-log` files are unchanged.
+- A crash during a crawl can leave a `.tmp*` staging file beside the output; it is safe to delete.
+
 ### Changed
 
 - `crawlx crawl --output DIR` publishes `pages/*.md`, `metadata.json`, `links.json` and `report.json`
@@ -1350,7 +1372,8 @@ third-party product names outside the documented exceptions.
 - `SECURITY.md` gains response-time targets, safe-harbor terms, scope lists and release verification;
   new `CODE_OF_CONDUCT.md`; YAML issue forms for bugs, feature requests and questions.
 
-[Unreleased]: https://github.com/noxred-research/crawlx/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/noxred-research/crawlx/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/noxred-research/crawlx/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/noxred-research/crawlx/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/noxred-research/crawlx/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/noxred-research/crawlx/releases/tag/v0.1.0
