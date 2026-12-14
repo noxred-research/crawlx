@@ -566,13 +566,3 @@ notices: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 CrawlX is built and intended for security research and authorized testing only (see
 [Responsible use](#responsible-use)); this is a project policy and does not change the license.
-
-### Project owners
-
-CrawlX is owned and maintained by:
-
-- [Noxtica](https://noxtica.com)
-- [NoxRed Security Research](https://noxred.ai)
-- [CrawlX](https://crawlx.dev)
-- [Kaan Keskin](https://www.linkedin.com/in/keskinkaan/)
-- [Onur Yalcin](https://www.linkedin.com/in/imonuryalcin/)
