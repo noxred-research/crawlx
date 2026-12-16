@@ -23,6 +23,7 @@
 
 mod api;
 mod audit;
+mod audit_summary;
 #[cfg(test)]
 mod audit_tests;
 mod catalog;
@@ -85,6 +86,14 @@ pub enum McpCommand {
     /// Check the hash chain of an audit log written by `--audit-log`: prints the entry count
     /// and the last hash, and exits non-zero naming the first broken line.
     AuditVerify {
+        /// The audit log file.
+        path: PathBuf,
+    },
+    /// Print a content-free summary of an audit log written by `--audit-log`, offline: record,
+    /// call and byte counts and how the calls ended. The log is checked as `audit-verify`
+    /// checks it; a broken log prints the totals of its intact prefix and the first broken
+    /// line, and exits non-zero. Logs over 1 GiB are refused.
+    AuditSummary {
         /// The audit log file.
         path: PathBuf,
     },
@@ -244,8 +253,10 @@ impl McpArgs {
 /// Fails when the arguments cannot be resolved, the audit log cannot be opened or the stdio
 /// transport breaks.
 pub(crate) async fn run(args: McpArgs, out: &mut dyn Write) -> anyhow::Result<ExitCode> {
-    if let Some(McpCommand::AuditVerify { path }) = &args.command {
-        return audit_verify(path, out);
+    match &args.command {
+        Some(McpCommand::AuditVerify { path }) => return audit_verify(path, out),
+        Some(McpCommand::AuditSummary { path }) => return print_audit_summary(path, out),
+        None => {}
     }
     let config = args.resolve(&|name| std::env::var(name).ok())?;
     let api = Api::new(&config, tokio_sleep()).context("cannot build the api client")?;
@@ -299,6 +310,18 @@ fn audit_verify(path: &std::path::Path, out: &mut dyn Write) -> anyhow::Result<E
             writeln!(out, "broken: line {line}: {reason}")?;
             ExitCode::from(1)
         }
+    })
+}
+
+/// `crawlx mcp audit-summary`: exit 0 when the chain is intact, 1 at the first broken line.
+fn print_audit_summary(path: &std::path::Path, out: &mut dyn Write) -> anyhow::Result<ExitCode> {
+    let found = audit_summary::summarize(path)
+        .with_context(|| format!("cannot summarize the audit log `{}`", path.display()))?;
+    write!(out, "{}", found.render())?;
+    Ok(if found.broken.is_none() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
     })
 }
 

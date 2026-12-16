@@ -610,7 +610,7 @@ fn digest_value(value: &Value) -> (String, usize) {
 }
 
 /// The hash a record must carry: the digest of its canonical JSON without `hash`.
-fn line_hash(record: &Value) -> Option<String> {
+pub(super) fn line_hash(record: &Value) -> Option<String> {
     let mut map = record.as_object()?.clone();
     map.remove("hash");
     Some(sha256_hex(canonical_json(&Value::Object(map)).as_bytes()))
@@ -673,7 +673,18 @@ pub(crate) struct Verification {
 /// # Errors
 /// When the file cannot be opened or read.
 pub(crate) fn verify(path: &Path) -> io::Result<Verification> {
-    let mut reader = BufReader::new(File::open(path)?);
+    scan(File::open(path)?, |_, _| {})
+}
+
+/// Check the log in `source` line by line, exactly as [`verify`] does, and hand every line that
+/// verified to `visit` with its length in bytes (line end included). Nothing is kept: memory
+/// stays bounded by one line, whatever the length of the log. The scan stops at the first
+/// broken line, so `visit` only ever sees the intact prefix.
+///
+/// # Errors
+/// When `source` cannot be read.
+pub(crate) fn scan<R: Read>(source: R, mut visit: impl FnMut(&Value, usize)) -> io::Result<Verification> {
+    let mut reader = BufReader::new(source);
     let mut found = Verification {
         entries: 0,
         last_hash: GENESIS.to_owned(),
@@ -724,6 +735,7 @@ pub(crate) fn verify(path: &Path) -> io::Result<Verification> {
                 "the hash does not match the content (the line was edited)",
             ));
         }
+        visit(&record, read);
         found.last_hash = hash.unwrap_or_default().to_owned();
         found.entries += 1;
     }
