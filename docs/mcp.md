@@ -348,6 +348,56 @@ The command exits `0` when every link and hash checks out. On a broken log it pr
 `broken: line N: <reason>` after the count and hash of the intact prefix and exits `1`. It reports edited
 lines, a removed or moved line, and a truncated or malformed line. A missing or unreadable file is an error.
 
+### Summarizing
+
+```
+crawlx mcp audit-summary /var/log/crawlx/mcp-audit.jsonl
+entries: 120
+intents: 60
+results: 60
+unanswered_intents: 0
+record_bytes: 61440
+result_bytes: 402113
+outcome_ok: 57
+outcome_error: 2
+outcome_refused: 1
+cancelled: 1
+unrecognized: 0
+calls_inspect: 58
+calls_control: 0
+...
+calls_compat: 2
+calls_none: 0
+```
+
+A content-free overview of a log, computed offline in one streaming pass: nothing is sent anywhere, the file is
+only read, and memory use is one line. The output is a fixed list of `name: number` lines. There are no tool
+names, hashes, timestamps, ids, error codes or other text from the log, so the summary can be shared where the log
+cannot.
+
+| Counter | Meaning |
+|---|---|
+| `entries` | Lines that passed the integrity check. |
+| `intents`, `results` | Records per phase. Every call has one intent, so `intents` is the number of calls. |
+| `unanswered_intents` | Intents without a result: calls running when the file was read, or cut short when the server stopped. |
+| `record_bytes` | Bytes of the counted lines, line ends included. |
+| `result_bytes` | Sum of the `result_bytes` of the result records (saturating, never wraps). |
+| `outcome_ok`, `outcome_error`, `outcome_refused` | Result records by outcome. |
+| `cancelled` | Calls the client cancelled after their intent was recorded; they are also counted in `outcome_error`. |
+| `unrecognized` | Records that fit none of the documented values (an unknown phase, outcome or capability family, or a result without a numeric `result_bytes`). They are counted here and nowhere else, and their text is never printed. |
+| `calls_<family>` | Calls per capability family: the eight capabilities, `compat` and `none`. Always listed, zeros included. |
+
+The file goes through the same check as `audit-verify`, and only lines that verify are counted. On a broken log
+the command prints the totals of the intact prefix, then `broken: line N: <reason>`, and exits `1`; it exits `0`
+for an intact log, and an empty file gives all zeros. It cannot see lines cut off the end of an intact chain, so
+keep the last hash from `audit-verify` as described above. A log that is still being written can end in a line
+that is not complete yet; read it again, or summarize a rotated copy. The summary reads the file as it was when
+the command opened it.
+
+A path that is not a regular file (a directory, a pipe, a device), a missing or unreadable file, and a file
+larger than 1 GiB are errors with no output; for a larger log, rotate it or use `audit-verify`, which has no size
+limit. Equal logs give equal summaries.
+
 ## Cancellation
 
 Two different things are both called cancellation:

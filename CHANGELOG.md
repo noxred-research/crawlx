@@ -8,6 +8,14 @@ project is pre-1.0; minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- `crawlx mcp audit-summary PATH` prints a content-free, offline summary of an MCP audit log: record, call and byte counts, outcome counts and calls per capability family, as fixed `name: number` lines with no tool names, hashes, timestamps, ids or other log text. It applies the `audit-verify` integrity check, counts only lines that verify, exits `1` naming the first broken line, and refuses non-regular files and logs over 1 GiB.
+
+### Fixed
+
+- JSON artifact and text redaction now mask `value` when a sibling `name` identifies a sensitive field. Canonical JSON and JSONL checks reject unmasked non-null values in those records.
+
 ## [0.3.1] - 2026-12-11
 
 Patch source release. Distribution is unchanged: the GitHub repository and the tagged source
