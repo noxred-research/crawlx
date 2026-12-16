@@ -373,6 +373,14 @@ impl Redactor {
                     self.canonical_json_is_clean(value)
                 }
             }),
+            Value::Object(fields)
+                if self.sensitive_pair(fields)
+                    && fields
+                        .get("value")
+                        .is_some_and(|v| !v.is_null() && v.as_str() != Some(REDACTED)) =>
+            {
+                false
+            }
             Value::Object(fields) => fields.iter().all(|(name, value)| {
                 // These are lexical metadata, not credential fields. The complete article
                 // schema, source digests and keyword source slices were verified first.
@@ -405,6 +413,13 @@ impl Redactor {
         }
     }
 
+    fn sensitive_pair(&self, fields: &serde_json::Map<String, Value>) -> bool {
+        fields
+            .get("name")
+            .and_then(Value::as_str)
+            .is_some_and(|name| self.is_sensitive_name(name.trim()))
+    }
+
     fn scrub_json(&self, value: &mut Value) -> bool {
         match value {
             Value::String(text) => {
@@ -425,8 +440,10 @@ impl Redactor {
             }
             Value::Object(fields) => {
                 let mut changed = false;
+                let sensitive_pair = self.sensitive_pair(fields);
                 for (name, value) in fields {
-                    if self.is_sensitive_name(name) && value.as_str() != Some(REDACTED) {
+                    let sensitive = (sensitive_pair && name == "value") || self.is_sensitive_name(name);
+                    if sensitive && value.as_str() != Some(REDACTED) {
                         *value = Value::String(REDACTED.to_owned());
                         changed = true;
                     } else {
@@ -1056,6 +1073,9 @@ fn redacted_assignment(mut value: &[u8]) -> bool {
             .all(|byte| byte.is_ascii_control() || matches!(byte, b')' | b']' | b'>'))
     })
 }
+
+#[cfg(test)]
+mod structured_pairs;
 
 #[cfg(test)]
 mod tests {

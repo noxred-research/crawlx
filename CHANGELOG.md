@@ -8,6 +8,10 @@ project is pre-1.0; minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+### Fixed
+
+- JSON artifact and text redaction now mask `value` when a sibling `name` identifies a sensitive field. Canonical JSON and JSONL checks reject unmasked non-null values in those records.
+
 ## [0.3.1] - 2026-12-11
 
 Patch source release. Distribution is unchanged: the GitHub repository and the tagged source
