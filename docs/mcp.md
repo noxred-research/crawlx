@@ -410,7 +410,7 @@ key, database or network, and nothing is written. The other commands of `crawlx 
 
 ```
 crawlx mcp audit-review /var/log/crawlx/mcp-audit.jsonl
-Product: crawlx
+Product: crawler
 Records: 120
 Bytes: 61440
 OK: 57
@@ -433,11 +433,11 @@ always add up to `Records`.
 except `product`:
 
 ```
-{"schema_version":1,"product":"crawlx","records":120,"bytes":61440,"ok":57,"error":2,"refused":1,"other":60}
+{"schema_version":1,"product":"crawler","records":120,"bytes":61440,"ok":57,"error":2,"refused":1,"other":60}
 ```
 
 `--report` reads a portable report instead of a log: a file of at most 4096 bytes holding exactly one JSON
-object with these eight fields. `product` is `crawlx`, `browserx` or `proxyx`; the other fields are the integers
+object with these eight fields. `product` is `crawler`, `browser` or `proxy`; the other fields are the integers
 above. It must have no other field, no duplicate field and no other document, `schema_version` must be `1`,
 `records` must not exceed `bytes`, `bytes` is at most 1 GiB and the four outcome counts must add up to
 `records`. Anything else is refused before anything is printed. A report is a convenience for sharing counts: it

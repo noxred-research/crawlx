@@ -566,7 +566,7 @@ async fn verify_error(path: &Path) -> String {
     format!("{:#}", run(args, &mut out).await.unwrap_err())
 }
 
-const REPORT: &str = r#"{"schema_version":1,"product":"browserx","records":9,"bytes":4096,"ok":4,"error":2,"refused":1,"other":2}"#;
+const REPORT: &str = r#"{"schema_version":1,"product":"browser","records":9,"bytes":4096,"ok":4,"error":2,"refused":1,"other":2}"#;
 
 /// Run `mcp audit-review` on `path` through the subcommand dispatch.
 async fn review(path: &Path, flags: &[&str]) -> (anyhow::Result<ExitCode>, String) {
@@ -634,10 +634,10 @@ async fn audit_review_of_a_report_prints_the_renderer_text_and_one_line_ending()
         assert!(!text.ends_with("\n\n"), "{text:?}");
         if json {
             let value: Value = serde_json::from_str(&text).unwrap();
-            assert_eq!(value["product"], json!("browserx"));
+            assert_eq!(value["product"], json!("browser"));
             assert_eq!(value["records"], json!(9));
         } else {
-            assert!(text.contains("Product: browserx"), "{text}");
+            assert!(text.contains("Product: browser"), "{text}");
             assert!(text.contains("Records: 9"), "{text}");
         }
     }
@@ -682,7 +682,7 @@ async fn audit_review_of_a_log_counts_every_record_into_one_partition() {
     let number = |name: &str| value[name].as_u64().unwrap();
     assert_eq!(
         (value["schema_version"].clone(), value["product"].clone()),
-        (json!(1), json!("crawlx"))
+        (json!(1), json!("crawler"))
     );
     assert_eq!(number("records"), 6);
     assert_eq!(number("bytes"), std::fs::metadata(&file).unwrap().len());
@@ -693,7 +693,7 @@ async fn audit_review_of_a_log_counts_every_record_into_one_partition() {
 
     let (code, text) = review(&file, &[]).await;
     assert_eq!(code.unwrap(), ExitCode::SUCCESS);
-    assert!(text.contains("Product: crawlx"), "{text}");
+    assert!(text.contains("Product: crawler"), "{text}");
     assert!(text.contains("Records: 6"), "{text}");
 }
 

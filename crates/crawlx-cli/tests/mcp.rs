@@ -1463,7 +1463,7 @@ async fn an_audit_log_that_cannot_be_opened_stops_the_server_from_starting() {
 
 // ---- audit-review ----
 
-const REVIEW_REPORT: &str = r#"{"schema_version":1,"product":"proxyx","records":7,"bytes":2048,"ok":3,"error":2,"refused":1,"other":1}"#;
+const REVIEW_REPORT: &str = r#"{"schema_version":1,"product":"proxy","records":7,"bytes":2048,"ok":3,"error":2,"refused":1,"other":1}"#;
 
 /// `crawlx mcp audit-review ...` under a hostile environment: a broken runtime setting, an
 /// unreadable configuration path, an unreachable collector and a credential. The command must
@@ -1530,7 +1530,7 @@ async fn audit_review_reads_a_finished_log_without_configuration_or_services() {
         String::from_utf8_lossy(&text.stderr)
     );
     let stdout = String::from_utf8(text.stdout).unwrap();
-    assert!(stdout.contains("Product: crawlx"), "{stdout}");
+    assert!(stdout.contains("Product: crawler"), "{stdout}");
     assert!(stdout.contains(&format!("Records: {records}")), "{stdout}");
     assert!(stdout.ends_with('\n') && !stdout.ends_with("\n\n"), "{stdout:?}");
 
@@ -1542,7 +1542,7 @@ async fn audit_review_reads_a_finished_log_without_configuration_or_services() {
     assert!(!stdout.trim_end().contains(' '), "{stdout:?}");
     let value: Value = serde_json::from_str(&stdout).unwrap();
     assert_eq!(value["schema_version"], json!(1));
-    assert_eq!(value["product"], json!("crawlx"));
+    assert_eq!(value["product"], json!("crawler"));
     assert_eq!(value["records"], json!(records));
     assert_eq!(value["bytes"], json!(on_disk.len()));
     let sum: u64 = ["ok", "error", "refused", "other"]
@@ -1574,7 +1574,7 @@ fn audit_review_accepts_a_portable_report_of_any_product() {
         .unwrap();
     assert!(text.status.success(), "{text:?}");
     let stdout = String::from_utf8(text.stdout).unwrap();
-    assert!(stdout.contains("Product: proxyx"), "{stdout}");
+    assert!(stdout.contains("Product: proxy"), "{stdout}");
     assert!(stdout.contains("Records: 7"), "{stdout}");
 
     // without `--report` the same file is a (broken) audit log, not a report
