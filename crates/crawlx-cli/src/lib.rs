@@ -216,8 +216,24 @@ pub enum Command {
 /// # Errors
 /// Fails when a storage, browser or network operation it depends on fails.
 pub async fn execute(cli: Cli, out: &mut dyn Write) -> anyhow::Result<ExitCode> {
+    if let Some(result) = run_offline_review(&cli, out) {
+        return result;
+    }
     config_check::validate_operator_environment(&|name| std::env::var_os(name))?;
     execute_with_env(cli, out, &|key| std::env::var(key).ok()).await
+}
+
+/// `crawlx mcp audit-review`, the one command that runs before logging, the operator-environment
+/// check, the archive recovery and the runtime: it reads only its one named file, so no
+/// configuration file, credential or service is touched. `None` for every other command.
+///
+/// # Errors
+/// The returned result fails with a fixed message that never names the file or its content.
+pub fn run_offline_review(cli: &Cli, out: &mut dyn Write) -> Option<anyhow::Result<ExitCode>> {
+    let Command::Mcp(args) = &cli.command else {
+        return None;
+    };
+    mcp::offline_review(args, out)
 }
 
 /// `DEBUG=true` (the compatibility switch): debug logging, and `main` prints the full error chain with a
@@ -247,6 +263,9 @@ pub async fn execute_with_env(
     out: &mut dyn Write,
     getenv: &dyn Fn(&str) -> Option<String>,
 ) -> anyhow::Result<ExitCode> {
+    if let Some(result) = run_offline_review(&cli, out) {
+        return result;
+    }
     let recovery = tokio::task::spawn_blocking(crawlx_storage::archive::publication::recover_owned).await??;
     report_archive_recovery(recovery);
     let Cli {

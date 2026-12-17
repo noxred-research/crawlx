@@ -24,7 +24,7 @@ production qualification is in progress; see the [README](../../README.md#releas
 | Deployment | [`deploy/helm/crawlx/`](../../deploy/helm/crawlx/Chart.yaml), [`deploy/k8s/`](../../deploy/k8s/README.md), [`docker/`](../../docker/) |
 | Operator commands | `crawlx admin ...`, `crawlx inspect trail <run-id>`, `crawlx healthcheck`, `crawlx config check`, `crawlx migrate`; the command table is in [`runbooks.md`](runbooks.md#before-any-runbook) |
 | Runbooks, backup, restore, rollback | [`runbooks.md`](runbooks.md) |
-| MCP audit log checks | `crawlx mcp audit-verify PATH` (chain) and `crawlx mcp audit-summary PATH` (content-free counts, offline); see [MCP audit log](../mcp.md#audit-log) |
+| MCP audit log checks | `crawlx mcp audit-verify PATH` (chain), `crawlx mcp audit-summary PATH` (content-free counts, offline) and `crawlx mcp audit-review PATH [--report] [--json]` (fixed counts-only review that needs no configuration, secret or service); see [MCP audit log](../mcp.md#audit-log) |
 | Safety, retention and secret behavior | [`../design/safety-model.md`](../design/safety-model.md), [`../design/data-and-secrets.md`](../design/data-and-secrets.md) |
 
 ## Storage engines

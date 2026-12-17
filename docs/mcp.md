@@ -398,6 +398,67 @@ A path that is not a regular file (a directory, a pipe, a device), a missing or 
 larger than 1 GiB are errors with no output; for a larger log, rotate it or use `audit-verify`, which has no size
 limit. Equal logs give equal summaries.
 
+### Reviewing
+
+```
+crawlx mcp audit-review PATH [--report] [--json]
+```
+
+A fixed, counts-only review of one finished audit log, or of one portable report that any of CrawlX,
+BrowserX and ProxyX can produce. It reads the one file you name, offline: it needs no configuration file, API
+key, database or network, and nothing is written. The other commands of `crawlx mcp` are unchanged.
+
+```
+crawlx mcp audit-review /var/log/crawlx/mcp-audit.jsonl
+Product: crawler
+Records: 120
+Bytes: 61440
+OK: 57
+Error: 2
+Refused: 1
+Other: 60
+Other includes every record outside the three named outcomes. Records are not unique calls.
+Origin and completeness: unknown.
+```
+
+By default `PATH` is an audit log. It uses the same chain check as `audit-verify` and the 1 GiB file limit of
+`audit-summary`. The review prints only when every line verifies. A broken, truncated or
+unreadable log gives a fixed error and no totals, not the totals of its intact prefix. Use `audit-summary` to
+see how far an intact prefix goes. `Records` counts verified lines (intents and results alike, so it is not a
+call count); `Bytes` is `record_bytes` of `audit-summary`, line ends included; `OK`, `Error` and `Refused`
+count result records by outcome; `Other` is every remaining record, intents included. The four outcome counts
+always add up to `Records`.
+
+`--json` prints one compact JSON object and one line ending instead of the text. Every field is a flat integer
+except `product`:
+
+```
+{"schema_version":1,"product":"crawler","records":120,"bytes":61440,"ok":57,"error":2,"refused":1,"other":60}
+```
+
+`--report` reads a portable report instead of a log: a file of at most 4096 bytes holding exactly one JSON
+object with these eight fields. `product` is `crawler`, `browser` or `proxy`; the other fields are the integers
+above. It must have no other field, no duplicate field and no other document, `schema_version` must be `1`,
+`records` must not exceed `bytes`, `bytes` is at most 1 GiB and the four outcome counts must add up to
+`records`. Anything else is refused before anything is printed. A report is a convenience for sharing counts: it
+carries no timestamp, path, identifier, digest or label, and nothing in it proves who wrote it or that the log
+behind it was whole. A verified log establishes internal consistency, not origin or completeness.
+Restrict reports to the same audience and retention period as the source log.
+
+* **Empty is not success.** A log with no records gives `Records: 0` and a note that it does not establish
+  workload success. Check that the log you expected was the log you read.
+* **Failures.** A missing, unreadable, non-regular, oversized, malformed or broken file, and an invalid report,
+  exit `2` with one fixed message on standard error (for example `error: cannot verify local audit log`) and nothing on
+  standard output. No message holds the path or any text of the file, and the file is never changed.
+* **Counts, not billing.** Neither the text nor the JSON infers calls, tokens, costs or users from records or
+  bytes.
+
+A report from another product is checked and printed with the same rules; `Product` names the product that wrote
+it, not the one that ran the review. A log that is still being written can end in an incomplete line and is
+refused: review a rotated copy. Other `crawlx mcp` flags, such as `--audit-log`, are ignored. The environment
+variables of those flags are still parsed, so a malformed `CRAWLX_MCP_*` value is a usage error before the
+review starts.
+
 ## Cancellation
 
 Two different things are both called cancellation:

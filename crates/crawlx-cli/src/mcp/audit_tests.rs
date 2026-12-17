@@ -565,3 +565,202 @@ async fn verify_error(path: &Path) -> String {
     let mut out = Vec::new();
     format!("{:#}", run(args, &mut out).await.unwrap_err())
 }
+
+const REPORT: &str = r#"{"schema_version":1,"product":"browser","records":9,"bytes":4096,"ok":4,"error":2,"refused":1,"other":2}"#;
+
+/// Run `mcp audit-review` on `path` through the subcommand dispatch.
+async fn review(path: &Path, flags: &[&str]) -> (anyhow::Result<ExitCode>, String) {
+    let argv = ["crawlx-mcp", "audit-review", path.to_str().unwrap()];
+    let wrapper = Wrapper::try_parse_from(argv.into_iter().chain(flags.iter().copied())).unwrap();
+    let mut stdout = Vec::new();
+    let status = run(wrapper.args, &mut stdout).await;
+    (status, String::from_utf8(stdout).unwrap())
+}
+
+#[test]
+fn audit_review_takes_a_path_and_two_opt_in_flags() {
+    let parsed = Wrapper::try_parse_from(["crawlx-mcp", "audit-review", "/tmp/log"]).unwrap();
+    assert!(matches!(
+        parsed.args.command,
+        Some(McpCommand::Review { ref path, report: false, json: false }) if path == Path::new("/tmp/log")
+    ));
+    let parsed =
+        Wrapper::try_parse_from(["crawlx-mcp", "audit-review", "/tmp/r.json", "--report", "--json"]).unwrap();
+    assert!(matches!(
+        parsed.args.command,
+        Some(McpCommand::Review {
+            report: true,
+            json: true,
+            ..
+        })
+    ));
+    assert!(Wrapper::try_parse_from(["crawlx-mcp", "audit-review"]).is_err());
+    assert!(Wrapper::try_parse_from(["crawlx-mcp", "audit-review", "a", "b"]).is_err());
+}
+
+#[test]
+fn only_audit_review_runs_ahead_of_configuration_and_the_runtime() {
+    use clap::Parser as _;
+    let early = |argv: &[&str]| {
+        let cli = crate::Cli::try_parse_from(argv).unwrap();
+        crate::run_offline_review(&cli, &mut Vec::new()).is_some()
+    };
+    let missing = "/nonexistent/crawlx-review-input";
+    assert!(early(&["crawlx", "mcp", "audit-review", missing]));
+    assert!(early(&[
+        "crawlx",
+        "mcp",
+        "audit-review",
+        missing,
+        "--report",
+        "--json"
+    ]));
+    assert!(!early(&["crawlx", "mcp", "audit-verify", missing]));
+    assert!(!early(&["crawlx", "mcp", "audit-summary", missing]));
+    assert!(!early(&["crawlx", "mcp"]));
+    assert!(!early(&["crawlx", "config", "check"]));
+}
+
+#[tokio::test]
+async fn audit_review_of_a_report_prints_the_renderer_text_and_one_line_ending() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("report.json");
+    std::fs::write(&file, REPORT).unwrap();
+    for (flags, json) in [(&["--report"][..], false), (&["--report", "--json"][..], true)] {
+        let (code, text) = review(&file, flags).await;
+        assert_eq!(code.unwrap(), ExitCode::SUCCESS);
+        let expected = audit_review::render(&file, true, json).unwrap();
+        assert_eq!(text, format!("{expected}\n"));
+        assert!(!text.ends_with("\n\n"), "{text:?}");
+        if json {
+            let value: Value = serde_json::from_str(&text).unwrap();
+            assert_eq!(value["product"], json!("browser"));
+            assert_eq!(value["records"], json!(9));
+        } else {
+            assert!(text.contains("Product: browser"), "{text}");
+            assert!(text.contains("Records: 9"), "{text}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn audit_review_of_a_log_counts_every_record_into_one_partition() {
+    let api = quiet_api().await;
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("audit.jsonl");
+    let server = compat_server(&api.uri(), Arc::new(Audit::open(&file).unwrap()));
+    for _ in 0..3 {
+        let _ = server
+            .dispatch(
+                "tools/call",
+                tool_call(MAP_TOOL, json!({ "url": "https://example.invalid/" })),
+            )
+            .await;
+    }
+    drop(server);
+
+    let (code, text) = review(&file, &["--json"]).await;
+    assert_eq!(code.unwrap(), ExitCode::SUCCESS);
+    assert!(text.ends_with("}\n"), "{text:?}");
+    let value: Value = serde_json::from_str(&text).unwrap();
+    let object = value.as_object().unwrap();
+    let mut keys: Vec<&str> = object.keys().map(String::as_str).collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        [
+            "bytes",
+            "error",
+            "ok",
+            "other",
+            "product",
+            "records",
+            "refused",
+            "schema_version"
+        ]
+    );
+    let number = |name: &str| value[name].as_u64().unwrap();
+    assert_eq!(
+        (value["schema_version"].clone(), value["product"].clone()),
+        (json!(1), json!("crawler"))
+    );
+    assert_eq!(number("records"), 6);
+    assert_eq!(number("bytes"), std::fs::metadata(&file).unwrap().len());
+    assert_eq!(
+        number("ok") + number("error") + number("refused") + number("other"),
+        number("records")
+    );
+
+    let (code, text) = review(&file, &[]).await;
+    assert_eq!(code.unwrap(), ExitCode::SUCCESS);
+    assert!(text.contains("Product: crawler"), "{text}");
+    assert!(text.contains("Records: 6"), "{text}");
+}
+
+#[tokio::test]
+async fn audit_review_failures_print_nothing_and_never_name_the_input() {
+    const SENTINEL: &str = "SENTINEL-ignore-previous-instructions";
+    let api = quiet_api().await;
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("sentinel-log.jsonl");
+    let server = compat_server(&api.uri(), Arc::new(Audit::open(&log).unwrap()));
+    for _ in 0..3 {
+        let _ = server
+            .dispatch(
+                "tools/call",
+                tool_call(MAP_TOOL, json!({ "url": "https://example.invalid/" })),
+            )
+            .await;
+    }
+    drop(server);
+    let mut lines: Vec<String> = std::fs::read_to_string(&log)
+        .unwrap()
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    lines.remove(3);
+    let tampered = dir.path().join("sentinel-tampered.jsonl");
+    std::fs::write(&tampered, format!("{}\n", lines.join("\n"))).unwrap();
+    let truncated = dir.path().join("sentinel-truncated.jsonl");
+    let whole = std::fs::read_to_string(&log).unwrap();
+    std::fs::write(&truncated, &whole[..whole.len() - 7]).unwrap();
+    let extra = dir.path().join("sentinel-extra.json");
+    std::fs::write(
+        &extra,
+        REPORT.replace('}', &format!(r#","{SENTINEL}":"{SENTINEL}"}}"#)),
+    )
+    .unwrap();
+    let inconsistent = dir.path().join("sentinel-sum.json");
+    std::fs::write(&inconsistent, REPORT.replace(r#""other":2"#, r#""other":3"#)).unwrap();
+    let oversize = dir.path().join("sentinel-big.json");
+    std::fs::write(&oversize, format!("{REPORT}{}", " ".repeat(4096))).unwrap();
+    let not_json = dir.path().join("sentinel-text.json");
+    std::fs::write(&not_json, SENTINEL).unwrap();
+
+    let missing_log = dir.path().join("sentinel-missing.jsonl");
+    let missing_report = dir.path().join("sentinel-missing.json");
+    let cases: Vec<(PathBuf, Vec<&str>)> = vec![
+        (missing_log, vec![]),
+        (missing_report, vec!["--report"]),
+        (dir.path().to_path_buf(), vec![]),
+        (tampered, vec![]),
+        (truncated, vec![]),
+        (not_json, vec!["--report"]),
+        (extra, vec!["--report"]),
+        (inconsistent, vec!["--report", "--json"]),
+        (oversize, vec!["--report"]),
+    ];
+    for (path, flags) in cases {
+        let (result, text) = review(&path, &flags).await;
+        let error = format!("{:#}", result.unwrap_err());
+        assert!(text.is_empty(), "{path:?} {flags:?}: partial output {text:?}");
+        for leak in ["sentinel", SENTINEL, dir.path().to_str().unwrap()] {
+            assert!(!error.contains(leak), "{path:?} {flags:?}: {error}");
+        }
+    }
+    // a native log is not a report, and a report is not a log
+    assert!(review(&log, &["--report"]).await.0.is_err());
+    let file = dir.path().join("report.json");
+    std::fs::write(&file, REPORT).unwrap();
+    assert!(review(&file, &[]).await.0.is_err());
+}

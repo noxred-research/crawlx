@@ -23,6 +23,7 @@
 
 mod api;
 mod audit;
+mod audit_review;
 mod audit_summary;
 #[cfg(test)]
 mod audit_tests;
@@ -96,6 +97,23 @@ pub enum McpCommand {
     AuditSummary {
         /// The audit log file.
         path: PathBuf,
+    },
+    /// Review the aggregate counts of one finished MCP audit log or one portable report, offline:
+    /// records, bytes and how the records ended, as fixed rows (`--json`: one compact JSON
+    /// object). The log is verified end to end first; any failure prints a fixed message, no
+    /// partial totals, and exits non-zero. Reads one local file; needs no configuration,
+    /// credentials or service. A report states counts only, not who produced them.
+    #[command(name = "audit-review")]
+    Review {
+        /// The audit log file, or with `--report` the portable report file.
+        path: PathBuf,
+        /// Read a portable JSON report (at most 4096 bytes) of CrawlX, BrowserX or ProxyX
+        /// instead of an audit log.
+        #[arg(long)]
+        report: bool,
+        /// Print one compact JSON object instead of text.
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -256,6 +274,9 @@ pub(crate) async fn run(args: McpArgs, out: &mut dyn Write) -> anyhow::Result<Ex
     match &args.command {
         Some(McpCommand::AuditVerify { path }) => return audit_verify(path, out),
         Some(McpCommand::AuditSummary { path }) => return print_audit_summary(path, out),
+        Some(McpCommand::Review { path, report, json }) => {
+            return print_audit_review(path, *report, *json, out);
+        }
         None => {}
     }
     let config = args.resolve(&|name| std::env::var(name).ok())?;
@@ -295,6 +316,31 @@ pub(crate) async fn run(args: McpArgs, out: &mut dyn Write) -> anyhow::Result<Ex
     serve(BufReader::new(tokio::io::stdin()), tokio::io::stdout(), server)
         .await
         .context("the mcp stdio transport failed")?;
+    Ok(ExitCode::SUCCESS)
+}
+
+/// The offline `crawlx mcp audit-review`, ahead of logging, configuration, the archive recovery
+/// and the runtime: `Some` with its outcome when `args` ask for it, `None` for every other
+/// command. Nothing but the one named file is read.
+pub(crate) fn offline_review(args: &McpArgs, out: &mut dyn Write) -> Option<anyhow::Result<ExitCode>> {
+    match &args.command {
+        Some(McpCommand::Review { path, report, json }) => {
+            Some(print_audit_review(path, *report, *json, out))
+        }
+        _ => None,
+    }
+}
+
+/// `crawlx mcp audit-review`: exit 0 and one line ending after the review; a fixed error message,
+/// never the path or file content, and a non-zero exit otherwise.
+fn print_audit_review(
+    path: &std::path::Path,
+    report: bool,
+    json: bool,
+    out: &mut dyn Write,
+) -> anyhow::Result<ExitCode> {
+    let text = audit_review::render(path, report, json).map_err(anyhow::Error::msg)?;
+    writeln!(out, "{text}")?;
     Ok(ExitCode::SUCCESS)
 }
 
