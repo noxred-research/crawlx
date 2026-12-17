@@ -22,6 +22,13 @@ fn main() -> ExitCode {
     }
     // compatibility single-dash flags (`-mdc`, `-field-scope`) are rewritten to the `--long` flags first
     let cli = crawlx_cli::Cli::parse_from(crawlx_cli::normalize_args(std::env::args_os()));
+    let mut stdout = std::io::stdout();
+    // `mcp audit-review` reads one local file: it runs before the runtime configuration, which
+    // reads the environment, and before any logging, so nothing else can change or break it
+    if let Some(result) = crawlx_cli::run_offline_review(&cli, &mut stdout) {
+        // Even DEBUG must not append a backtrace to a fixed review diagnostic.
+        return finish(result, false);
+    }
     // one runtime built here, bounded blocking pool, no `#[tokio::main]`; it also
     // installs the parse-memory budget (`CRAWLX_PARSE_MEMORY_BYTES`)
     let runtime_config = match RuntimeConfig::from_env(&|key| std::env::var(key).ok()) {
@@ -38,7 +45,6 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let mut stdout = std::io::stdout();
     // colour on a terminal unless the user opted out (`NO_COLOR`, `--no-color`); never in a pipe
     let terminal = stdout.is_terminal();
     let getenv = move |key: &str| {
@@ -49,7 +55,15 @@ fn main() -> ExitCode {
             value
         }
     };
-    match runtime.block_on(crawlx_cli::execute_with_env(cli, &mut stdout, &getenv)) {
+    finish(
+        runtime.block_on(crawlx_cli::execute_with_env(cli, &mut stdout, &getenv)),
+        debug,
+    )
+}
+
+/// The exit code of a finished command; an error is printed to stderr and exits 2.
+fn finish(result: anyhow::Result<ExitCode>, debug: bool) -> ExitCode {
+    match result {
         Ok(code) => code,
         Err(e) => {
             if debug {

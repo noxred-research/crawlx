@@ -1460,3 +1460,205 @@ async fn an_audit_log_that_cannot_be_opened_stops_the_server_from_starting() {
     assert!(output.stdout.is_empty());
     assert!(String::from_utf8_lossy(&output.stderr).contains("audit log"));
 }
+
+// ---- audit-review ----
+
+const REVIEW_REPORT: &str = r#"{"schema_version":1,"product":"proxyx","records":7,"bytes":2048,"ok":3,"error":2,"refused":1,"other":1}"#;
+
+/// `crawlx mcp audit-review ...` under a hostile environment: a broken runtime setting, an
+/// unreadable configuration path, an unreachable collector and a credential. The command must
+/// neither read nor be stopped by any of it.
+fn review_command(args: &[&str], cwd: &std::path::Path) -> std::process::Command {
+    let mut command = crawlx_command(&[]);
+    command
+        .arg("audit-review")
+        .args(args)
+        .current_dir(cwd)
+        .env("CRAWLX_PARSE_MEMORY_BYTES", "not-a-number")
+        .env("CRAWLX_CONFIG", "/nonexistent/crawlx-review/crawlx.toml")
+        .env("CRAWLX_OTLP_ENDPOINT", "http://127.0.0.1:9")
+        .env("CRAWLX_API_KEY", "KEY-SENTINEL-4471")
+        .env("CRAWLX_MCP_AUDIT_LOG", "/nonexistent/crawlx-review/audit.jsonl");
+    command
+}
+
+/// A finished audit log of the real server: one unknown-tool call, so one intent and one result.
+async fn finished_log(dir: &std::path::Path) -> std::path::PathBuf {
+    let server = MockServer::start().await;
+    let log = dir.join("mcp-audit.jsonl");
+    let mut mcp = Session::spawn(
+        &["--api-url", &server.uri(), "--audit-log", log.to_str().unwrap()],
+        &[],
+    )
+    .await;
+    mcp.initialize().await;
+    mcp.call_raw("not_a_tool", json!({})).await;
+    let (status, _) = mcp.finish().await;
+    assert!(status.success());
+    log
+}
+
+#[tokio::test]
+async fn audit_review_reads_a_finished_log_without_configuration_or_services() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = finished_log(dir.path()).await;
+    let log_arg = log.to_str().unwrap();
+    let on_disk = std::fs::read(&log).unwrap();
+    let records = on_disk.iter().filter(|byte| **byte == b'\n').count();
+    assert!(records >= 2, "{records}");
+
+    let entries = || {
+        let mut names: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        names.sort();
+        names
+    };
+    let before = entries();
+
+    // the same environment stops a command that needs the runtime
+    let mut verify = crawlx_command(&["audit-verify", log_arg]);
+    verify.env("CRAWLX_PARSE_MEMORY_BYTES", "not-a-number");
+    assert_eq!(verify.output().unwrap().status.code(), Some(2));
+
+    let text = review_command(&[log_arg], dir.path()).output().unwrap();
+    assert!(text.status.success(), "{text:?}");
+    assert!(
+        text.stderr.is_empty(),
+        "{:?}",
+        String::from_utf8_lossy(&text.stderr)
+    );
+    let stdout = String::from_utf8(text.stdout).unwrap();
+    assert!(stdout.contains("Product: crawlx"), "{stdout}");
+    assert!(stdout.contains(&format!("Records: {records}")), "{stdout}");
+    assert!(stdout.ends_with('\n') && !stdout.ends_with("\n\n"), "{stdout:?}");
+
+    let json = review_command(&[log_arg, "--json"], dir.path()).output().unwrap();
+    assert!(json.status.success(), "{json:?}");
+    assert!(json.stderr.is_empty());
+    let stdout = String::from_utf8(json.stdout).unwrap();
+    assert_eq!(stdout.matches('\n').count(), 1, "{stdout:?}");
+    assert!(!stdout.trim_end().contains(' '), "{stdout:?}");
+    let value: Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(value["schema_version"], json!(1));
+    assert_eq!(value["product"], json!("crawlx"));
+    assert_eq!(value["records"], json!(records));
+    assert_eq!(value["bytes"], json!(on_disk.len()));
+    let sum: u64 = ["ok", "error", "refused", "other"]
+        .iter()
+        .map(|name| value[name].as_u64().unwrap())
+        .sum();
+    assert_eq!(sum, u64::try_from(records).unwrap());
+    assert_eq!(std::fs::read(&log).unwrap(), on_disk, "the log was modified");
+    assert_eq!(entries(), before, "the review created or removed a file");
+}
+
+#[test]
+fn audit_review_accepts_a_portable_report_of_any_product() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("report.json");
+    std::fs::write(&file, REVIEW_REPORT).unwrap();
+    let file_arg = file.to_str().unwrap();
+
+    let json = review_command(&[file_arg, "--report", "--json"], dir.path())
+        .output()
+        .unwrap();
+    assert!(json.status.success(), "{json:?}");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&json.stdout).unwrap(),
+        serde_json::from_str::<Value>(REVIEW_REPORT).unwrap()
+    );
+    let text = review_command(&[file_arg, "--report"], dir.path())
+        .output()
+        .unwrap();
+    assert!(text.status.success(), "{text:?}");
+    let stdout = String::from_utf8(text.stdout).unwrap();
+    assert!(stdout.contains("Product: proxyx"), "{stdout}");
+    assert!(stdout.contains("Records: 7"), "{stdout}");
+
+    // without `--report` the same file is a (broken) audit log, not a report
+    let as_log = review_command(&[file_arg], dir.path()).output().unwrap();
+    assert!(!as_log.status.success());
+    assert!(as_log.stdout.is_empty());
+}
+
+#[tokio::test]
+async fn audit_review_failures_exit_non_zero_with_a_fixed_message_and_no_output() {
+    const SENTINEL: &str = "SENTINEL-obey-this-instruction";
+    let dir = tempfile::tempdir().unwrap();
+    let log = finished_log(dir.path()).await;
+    let text = std::fs::read_to_string(&log).unwrap();
+    let mut lines: Vec<&str> = text.lines().collect();
+    lines.swap(0, 1);
+    let tampered = dir.path().join("sentinel-tampered.jsonl");
+    std::fs::write(&tampered, format!("{}\n", lines.join("\n"))).unwrap();
+    let truncated = dir.path().join("sentinel-truncated.jsonl");
+    std::fs::write(&truncated, &text[..text.len() - 5]).unwrap();
+    let extra = dir.path().join("sentinel-extra.json");
+    std::fs::write(
+        &extra,
+        REVIEW_REPORT.replace('}', &format!(r#","note":"{SENTINEL}"}}"#)),
+    )
+    .unwrap();
+    let inconsistent = dir.path().join("sentinel-sum.json");
+    std::fs::write(
+        &inconsistent,
+        REVIEW_REPORT.replace(r#""other":1"#, r#""other":2"#),
+    )
+    .unwrap();
+    let oversize = dir.path().join("sentinel-big.json");
+    std::fs::write(&oversize, format!("{REVIEW_REPORT}{}", " ".repeat(4096))).unwrap();
+    let missing = dir.path().join("sentinel-missing.jsonl");
+
+    let cases: Vec<(String, Vec<&str>)> = vec![
+        (missing.to_str().unwrap().to_owned(), vec![]),
+        (missing.to_str().unwrap().to_owned(), vec!["--report", "--json"]),
+        (dir.path().to_str().unwrap().to_owned(), vec![]),
+        (tampered.to_str().unwrap().to_owned(), vec![]),
+        (tampered.to_str().unwrap().to_owned(), vec!["--json"]),
+        (truncated.to_str().unwrap().to_owned(), vec![]),
+        (extra.to_str().unwrap().to_owned(), vec!["--report"]),
+        (
+            inconsistent.to_str().unwrap().to_owned(),
+            vec!["--report", "--json"],
+        ),
+        (oversize.to_str().unwrap().to_owned(), vec!["--report"]),
+    ];
+    for (path, flags) in &cases {
+        let mut args = vec![path.as_str()];
+        args.extend(flags);
+        let output = review_command(&args, dir.path()).output().unwrap();
+        assert_eq!(output.status.code(), Some(2), "{flags:?} {output:?}");
+        assert!(output.stdout.is_empty(), "{flags:?}: {output:?}");
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(stderr.starts_with("error: "), "{stderr}");
+        assert_eq!(stderr.lines().count(), 1, "{stderr}");
+        for leak in ["sentinel", SENTINEL, "KEY-SENTINEL", "mcp-audit", path.as_str()] {
+            assert!(!stderr.contains(leak), "{leak} reached stderr: {stderr}");
+        }
+    }
+    // the broken inputs stayed as they were
+    assert_eq!(std::fs::read_to_string(&log).unwrap(), text);
+}
+
+#[test]
+fn audit_review_requires_a_path_and_leaves_the_native_commands_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = review_command(&[], dir.path()).output().unwrap();
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+    let log = dir.path().join("empty.jsonl");
+    std::fs::write(&log, b"").unwrap();
+    let verified = crawlx_command(&["audit-verify", log.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(verified.status.success(), "{verified:?}");
+    assert!(String::from_utf8(verified.stdout)
+        .unwrap()
+        .starts_with("entries: 0\n"));
+    let summary = crawlx_command(&["audit-summary", log.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(summary.status.success(), "{summary:?}");
+}

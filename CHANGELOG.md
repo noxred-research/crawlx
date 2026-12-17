@@ -11,6 +11,7 @@ project is pre-1.0; minor versions may contain breaking changes.
 ### Added
 
 - `crawlx mcp audit-summary PATH` prints a content-free, offline summary of an MCP audit log: record, call and byte counts, outcome counts and calls per capability family, as fixed `name: number` lines with no tool names, hashes, timestamps, ids or other log text. It applies the `audit-verify` integrity check, counts only lines that verify, exits `1` naming the first broken line, and refuses non-regular files and logs over 1 GiB.
+- `crawlx mcp audit-review PATH [--report] [--json]` prints a fixed, counts-only review of one finished MCP audit log, or with `--report` of one portable report (at most 4096 bytes, one strict JSON object) that CrawlX, BrowserX and ProxyX can all produce: product, records, bytes and an `ok`, `error`, `refused` and `other` split that always adds up to the records. It runs offline before any configuration, logging, secret or service is read, prints only when the whole log verifies (no partial totals for a broken log), never repeats the path or any file text in an error, and exits `2` on failure. An empty log is reported as not establishing workload success. `--json` prints one compact JSON object. `audit-verify` and `audit-summary` are unchanged.
 
 ### Fixed
 
