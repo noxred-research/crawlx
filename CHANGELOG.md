@@ -8,6 +8,12 @@ project is pre-1.0; minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-18
+
+Source release only. No binaries, container images or crates.io packages are published.
+The source archive is accompanied by a CycloneDX SBOM and `SHA256SUMS`. The release gates in
+`docs/ops/release-gates.md` have not been measured for this version. It is not qualified for production.
+
 ### Added
 
 - `crawlx mcp audit-summary PATH` prints a content-free, offline summary of an MCP audit log: record, call and byte counts, outcome counts and calls per capability family, as fixed `name: number` lines with no tool names, hashes, timestamps, ids or other log text. It applies the `audit-verify` integrity check, counts only lines that verify, exits `1` naming the first broken line, and refuses non-regular files and logs over 1 GiB.
@@ -1381,7 +1387,8 @@ third-party product names outside the documented exceptions.
 - `SECURITY.md` gains response-time targets, safe-harbor terms, scope lists and release verification;
   new `CODE_OF_CONDUCT.md`; YAML issue forms for bugs, feature requests and questions.
 
-[Unreleased]: https://github.com/noxred-research/crawlx/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/noxred-research/crawlx/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/noxred-research/crawlx/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/noxred-research/crawlx/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/noxred-research/crawlx/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/noxred-research/crawlx/compare/v0.1.0...v0.2.0
