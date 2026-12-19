@@ -11,14 +11,14 @@ supported, how to report a vulnerability, what you can expect from us, and what 
 
 | Version | Supported |
 | --- | --- |
-| 0.3.x | Yes |
-| Earlier than 0.3.0 | No |
+| [Latest stable release](https://github.com/noxred-research/crawlx/releases/latest) | Yes |
+| Earlier releases | No |
 
-CrawlX is pre-1.0. Only the latest 0.3.x release receives security fixes. The distribution is the source
+CrawlX is pre-1.0. Only the latest stable release receives security fixes. The distribution is the source
 repository and tagged source releases; no binaries, container images, hosted service or crates.io packages
 are published, so there are no other artifacts to patch.
 
-Production qualification is still in progress. The [README](README.md#release-status), the
+Production qualification is still in progress. The [release gates](docs/ops/release-gates.md), the
 [changelog](CHANGELOG.md) and the [roadmap](docs/roadmap.md) list the open items. Do not deploy a checkout
 as a public service or use it for sensitive authenticated sessions until those are closed.
 
