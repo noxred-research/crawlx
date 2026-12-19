@@ -54,6 +54,7 @@ http.workspace = true
 mimalloc.workspace = true
 quick-xml.workspace = true
 regex.workspace = true
+rustix.workspace = true
 sha2.workspace = true
 scraper.workspace = true
 serde.workspace = true
@@ -78,7 +79,6 @@ crawlx-storage = { path = "../crawlx-storage", features = ["fake-kms"] }
 crawlx-strategies = { path = "../crawlx-strategies" }
 tower = { workspace = true, features = ["util"] }
 sqlx.workspace = true
-rustix.workspace = true
 wiremock.workspace = true
 # `start_paused` clock of the sweep-loop tests.
 tokio = { workspace = true, features = ["test-util"] }

@@ -306,9 +306,42 @@ fn a_missing_a_directory_and_a_pipe_are_errors_not_summaries() {
     assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
     assert!(error.to_string().contains("not a regular file"), "{error}");
     let fifo = dir.path().join("pipe");
-    std::process::Command::new("mkfifo").arg(&fifo).status().unwrap();
-    // would block forever if it were opened
-    assert_eq!(summarize(&fifo).unwrap_err().kind(), io::ErrorKind::InvalidInput);
+    rustix::fs::mkfifoat(rustix::fs::CWD, &fifo, rustix::fs::Mode::RUSR).unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for path in [dir.path(), fifo.as_path()] {
+            assert_eq!(summarize(path).unwrap_err().kind(), io::ErrorKind::InvalidInput);
+            assert_eq!(
+                audit::verify(path).unwrap_err().kind(),
+                io::ErrorKind::InvalidInput
+            );
+            assert!(super::super::audit_review::render(path, true, true).is_err());
+        }
+        tx.send(()).unwrap();
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+}
+
+#[test]
+fn offline_readers_reject_links_to_valid_inputs() {
+    use super::super::audit_review::render;
+    use std::os::unix::fs::symlink;
+
+    let (dir, path) = log_path();
+    mixed_log(&path);
+    let log_link = dir.path().join("latest");
+    symlink(&path, &log_link).unwrap();
+    assert!(audit::verify(&log_link).is_err());
+    assert!(summarize(&log_link).is_err());
+    assert!(render(&log_link, false, true).is_err());
+
+    let report = dir.path().join("report.json");
+    let report_link = dir.path().join("latest.json");
+    let counts = render(&path, false, true).unwrap();
+    std::fs::write(&report, &counts).unwrap();
+    assert_eq!(render(&report, true, true).unwrap(), counts);
+    symlink(report, &report_link).unwrap();
+    assert!(render(&report_link, true, true).is_err());
 }
 
 #[test]

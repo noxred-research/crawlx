@@ -8,6 +8,11 @@ project is pre-1.0; minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+### Changed
+
+- `mcp audit-verify`, `audit-summary` and `audit-review` now require a regular file, including for
+  portable reports. Pass the retained filename instead of a `latest` symlink.
+
 ## [0.4.0] - 2026-12-18
 
 Source release only. No binaries, container images or crates.io packages are published.

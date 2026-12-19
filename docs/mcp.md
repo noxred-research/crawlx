@@ -338,6 +338,10 @@ A call cancelled by the client after its intent was recorded gets a `result` lin
 
 ### Verifying
 
+For `audit-verify`, `audit-summary` and `audit-review` (including `--report`), pass the regular file
+itself. If a scheduled job uses a `latest` symlink, configure the retained filename instead. The final
+path component cannot be a symlink, directory, pipe or device. Use a trusted parent directory.
+
 ```
 crawlx mcp audit-verify /var/log/crawlx/mcp-audit.jsonl
 entries: 120
