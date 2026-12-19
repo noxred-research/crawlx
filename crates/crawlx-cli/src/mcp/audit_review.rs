@@ -29,7 +29,7 @@ impl Report<'_> {
             .try_fold(0_u64, u64::checked_add);
         if self.schema_version != 1
             || !matches!(self.product, "crawler" | "browser" | "proxy")
-            || self.bytes > 1 << 30
+            || self.bytes > super::audit_summary::MAX_LOG_BYTES
             || self.records > self.bytes
             || total != Some(self.records)
         {
@@ -51,8 +51,8 @@ impl Report<'_> {
     }
 }
 
-fn native(path: &Path) -> Result<Report<'static>, &'static str> {
-    let summary = super::audit_summary::summarize(path).map_err(|_| UNVERIFIED)?;
+fn native(path: &Path, limit: u64) -> Result<Report<'static>, &'static str> {
+    let summary = super::audit_summary::summarize_with_limit(path, limit).map_err(|_| UNVERIFIED)?;
     if summary.broken.is_some() {
         return Err(UNVERIFIED);
     }
@@ -103,7 +103,7 @@ pub(super) fn render(path: &Path, report: bool, json: bool) -> Result<String, &'
         let input = read_report(path, &mut buffer).map_err(|_| "cannot read portable audit report")?;
         decode(input)?
     } else {
-        native(path)?
+        native(path, super::audit_summary::MAX_LOG_BYTES)?
     };
     if json {
         serde_json::to_string(&counts).map_err(|_| "cannot encode portable audit report")

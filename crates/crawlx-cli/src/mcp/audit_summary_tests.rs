@@ -344,6 +344,85 @@ fn offline_readers_reject_links_to_valid_inputs() {
     assert!(render(&report_link, true, true).is_err());
 }
 
+/// Every offline reader over `path`: verify, summary and both review modes.
+fn read_everywhere(path: &Path) -> (Verification, Summary, String, String) {
+    use super::super::audit_review::render;
+    (
+        audit::verify(path).unwrap(),
+        summarize(path).unwrap(),
+        render(path, false, false).unwrap(),
+        render(path, false, true).unwrap(),
+    )
+}
+
+#[test]
+fn a_hard_link_to_a_regular_file_is_accepted() {
+    use super::super::audit_review::render;
+
+    let (dir, path) = log_path();
+    mixed_log(&path);
+    let linked = dir.path().join("hard.jsonl");
+    std::fs::hard_link(&path, &linked).unwrap();
+    assert_eq!(read_everywhere(&linked), read_everywhere(&path));
+    let report = dir.path().join("report.json");
+    std::fs::write(&report, render(&path, false, true).unwrap()).unwrap();
+    let report_link = dir.path().join("hard-report.json");
+    std::fs::hard_link(&report, &report_link).unwrap();
+    assert_eq!(
+        render(&report_link, true, true).unwrap(),
+        render(&report, true, true).unwrap()
+    );
+}
+
+#[test]
+fn a_symlinked_parent_directory_is_accepted() {
+    use super::super::audit_review::render;
+    use std::os::unix::fs::symlink;
+
+    let (dir, path) = log_path();
+    mixed_log(&path);
+    let report = dir.path().join("report.json");
+    std::fs::write(&report, render(&path, false, true).unwrap()).unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let parent = elsewhere.path().join("parent");
+    symlink(dir.path(), &parent).unwrap();
+    assert_eq!(
+        read_everywhere(&parent.join("audit.jsonl")),
+        read_everywhere(&path)
+    );
+    assert_eq!(
+        render(&parent.join("report.json"), true, true).unwrap(),
+        render(&report, true, true).unwrap()
+    );
+    // only the final component is policed: a link there is still refused
+    let last = elsewhere.path().join("last.jsonl");
+    symlink(parent.join("audit.jsonl"), &last).unwrap();
+    assert!(summarize(&last).is_err());
+}
+
+#[test]
+fn a_device_node_is_rejected_without_reading_it() {
+    use super::super::audit_review::render;
+
+    let device = Path::new("/dev/null");
+    assert!(!std::fs::metadata(device).unwrap().is_file());
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for path in [device, Path::new("/dev/zero")] {
+            assert_eq!(
+                audit::verify(path).unwrap_err().kind(),
+                io::ErrorKind::InvalidInput
+            );
+            assert_eq!(summarize(path).unwrap_err().kind(), io::ErrorKind::InvalidInput);
+            for (report, json) in [(false, false), (false, true), (true, false), (true, true)] {
+                assert!(render(path, report, json).is_err());
+            }
+        }
+        tx.send(()).unwrap();
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+}
+
 #[test]
 fn it_reads_a_log_that_the_server_still_holds() {
     let (_dir, path) = log_path();

@@ -11,7 +11,17 @@ project is pre-1.0; minor versions may contain breaking changes.
 ### Changed
 
 - `mcp audit-verify`, `audit-summary` and `audit-review` now require a regular file, including for
-  portable reports. Pass the retained filename instead of a `latest` symlink.
+  portable reports. Pass the retained filename instead of a `latest` symlink. A hard link to a regular
+  file and a path through a symlinked directory are still accepted. The audit log and these commands
+  are Unix-only (tested on Linux); see `docs/mcp.md`.
+
+### Upgrade notes
+
+- Canonical JSON and JSONL stored by a version before 0.4.0 can fail approval since the name/value redaction
+  fix: a record such as `{"name":"Authorization","value":"..."}` with an unmasked value is now refused. Do not
+  edit or re-sign the stored file in place. Regenerate a scrubbed derivative from the source, then compute new
+  digests from the derivative. Until then, withhold the affected output; do not bypass the redaction check.
+  A `null` value stays approved as it was.
 
 ## [0.4.0] - 2026-12-18
 

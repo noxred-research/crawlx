@@ -260,6 +260,71 @@ async fn methods_that_read_nothing_write_nothing() {
     assert!(sink.records().is_empty());
 }
 
+/// The three offline commands are operator actions: no tool, resource or call of either
+/// surface may read or review an audit log.
+#[tokio::test]
+async fn no_tool_resource_or_call_exposes_the_offline_audit_commands() {
+    const NAMES: [&str; 12] = [
+        "audit-verify",
+        "audit-summary",
+        "audit-review",
+        "audit_verify",
+        "audit_summary",
+        "audit_review",
+        "crawlx_audit_verify",
+        "crawlx_audit_summary",
+        "crawlx_audit_review",
+        "crawlx_audit",
+        "audit",
+        "firecrawl_audit_review", // wire-compat: MCP tool name prefix
+    ];
+    let api = quiet_api().await;
+    let native = Native::new(&Capability::ALL, 1 << 20, &[]).unwrap();
+    let servers = [
+        Server::new(api_for(&api.uri())),
+        Server::build(api_for(&api.uri()), Some(native), 32),
+    ];
+    for server in &servers {
+        // names and URIs only: the descriptions of API-derived tools may use the word for the
+        // service's own audit events
+        let listed = server.dispatch("tools/list", Some(json!({}))).await.unwrap();
+        for tool in listed["tools"].as_array().unwrap() {
+            let name = tool["name"].as_str().unwrap().to_lowercase();
+            assert!(!name.contains("audit"), "{name}");
+        }
+        for method in ["resources/list", "resources/templates/list"] {
+            let listing = server
+                .dispatch(method, Some(json!({})))
+                .await
+                .unwrap_or(Value::Null);
+            assert!(!listing.to_string().to_lowercase().contains("audit"), "{listing}");
+        }
+        for name in NAMES {
+            let call = server
+                .dispatch("tools/call", tool_call(name, json!({ "path": "/tmp/x" })))
+                .await;
+            let error = call.unwrap_err();
+            assert_eq!(error.code, protocol::INVALID_PARAMS, "{name}");
+            for uri in [
+                format!("crawlx://{name}"),
+                format!("crawlx://runs/{name}/status"),
+                format!("file:///{name}"),
+            ] {
+                let read = server
+                    .dispatch("resources/read", Some(json!({ "uri": uri })))
+                    .await;
+                assert!(read.is_err(), "{uri}");
+            }
+        }
+    }
+    // the same names are not catalog entries or compat tools, under any capability
+    for name in NAMES {
+        assert!(ENTRIES.iter().all(|entry| entry.name != name), "{name}");
+        assert!(Tool::from_name(name).is_none(), "{name}");
+    }
+    assert!(api.received_requests().await.unwrap().is_empty());
+}
+
 /// `request` through a file log, then the file's text.
 #[tokio::test]
 async fn arguments_results_errors_and_keys_never_reach_the_file() {

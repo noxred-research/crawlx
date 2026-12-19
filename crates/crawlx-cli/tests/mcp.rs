@@ -1643,6 +1643,21 @@ async fn audit_review_failures_exit_non_zero_with_a_fixed_message_and_no_output(
 }
 
 #[test]
+fn audit_review_of_an_empty_log_counts_zero_records() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("empty.jsonl");
+    std::fs::write(&log, b"").unwrap();
+    let text = review_command(&[log.to_str().unwrap()], dir.path())
+        .output()
+        .unwrap();
+    assert!(text.status.success(), "{text:?}");
+    assert!(text.stderr.is_empty());
+    let stdout = String::from_utf8(text.stdout).unwrap();
+    assert!(stdout.contains("Records: 0\nBytes: 0\n"), "{stdout}");
+    assert!(stdout.contains("does not establish workload success"), "{stdout}");
+}
+
+#[test]
 fn audit_review_requires_a_path_and_leaves_the_native_commands_alone() {
     let dir = tempfile::tempdir().unwrap();
     let output = review_command(&[], dir.path()).output().unwrap();

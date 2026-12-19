@@ -163,7 +163,7 @@ pub(crate) fn summarize(path: &Path) -> io::Result<Summary> {
     summarize_with_limit(path, MAX_LOG_BYTES)
 }
 
-fn summarize_with_limit(path: &Path, limit: u64) -> io::Result<Summary> {
+pub(super) fn summarize_with_limit(path: &Path, limit: u64) -> io::Result<Summary> {
     let invalid = |message: String| io::Error::new(io::ErrorKind::InvalidInput, message);
     // A log that is still growing is read only up to the opening length.
     let (file, length) = audit::open_input(path)?;

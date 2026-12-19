@@ -342,6 +342,19 @@ For `audit-verify`, `audit-summary` and `audit-review` (including `--report`), p
 itself. If a scheduled job uses a `latest` symlink, configure the retained filename instead. The final
 path component cannot be a symlink, directory, pipe or device. Use a trusted parent directory.
 
+The check covers the final path component only. A hard link to a regular file is accepted, and so is a path
+that passes through a symlinked directory; neither proves where the file came from. The readers open the file
+once without following a link or waiting on a pipe, check the opened file and read from that handle, so a
+replacement after the check is not read. Writers are not stopped: a log that is still growing is read up to its
+length at open time.
+
+**Platform.** The audit log and these three commands use Unix file APIs (no-follow, non-blocking open and
+file-identity checks) and are supported on Unix only. They are tested on Linux. There is no Windows
+implementation, and the checks above are not available there.
+
+None of the three commands is an MCP tool, resource or compatibility call. A model cannot ask the server to
+read or review an audit log; the operator runs them from a shell.
+
 ```
 crawlx mcp audit-verify /var/log/crawlx/mcp-audit.jsonl
 entries: 120
