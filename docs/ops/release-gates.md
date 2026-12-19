@@ -62,9 +62,78 @@ caller-supplied pass flag: verdicts are recomputed from counts, exit codes and m
 | *repository* `bench/baselines/release-base.json` | the previous release: `{"release": "...", "chromium_pin": {"version": "...", "sha256": "..."}}` | `chromium_pin` |
 | *repository* `deploy/alerts/crawlx-rules.yaml`, `docs/ops/runbooks.md` | the shipped alert rules and runbooks | `runbook_catalog`, checked against the telemetry metric catalog (`crawlx_telemetry::metrics::catalog`) |
 
-Items whose evidence has no producer yet (`findings.json`, `run-to-run.json`,
+Items whose evidence has no same-run producer (`findings.json`, `run-to-run.json`,
 `coverage-paired.json`, `restore-drill.json`, `bench/baselines/release-base.json`, and the
-scorecards of fixtures nobody has run) are `unmeasured` until a producer writes the file.
+scorecards of fixtures nobody has run) are `unmeasured` until a file is written from real input.
+[`ci/release-inputs.py`](#producing-the-evidence-inputs) writes five of them; no workflow runs it.
+
+### Producing the evidence inputs
+
+`ci/release-inputs.py` (standard library plus `git`) turns real inputs into the evidence files
+above. It exits 0 and writes the file, or exits 1 with the reason and writes nothing. A refusal
+is not a failing measurement: the item stays `unmeasured`. It invents no value, takes no pass flag
+and does not touch a threshold; a measured value that misses the threshold is written as it is
+and the gate fails it. An output file from an earlier run is left in place by a refusal, so write
+into a fresh evidence directory. `--today YYYY-MM-DD` fixes the date for the date checks.
+
+| Command | Input | Writes | Refused when |
+|---|---|---|---|
+| `release-base --tag vX.Y.Z` | the git object of the previous release tag, its `chromium-pin.toml` | `bench/baselines/release-base.json` (`release`, `commit`, `chromium_pin`) | the tag is missing, is the candidate commit, is not an ancestor of it, has a newer release tag between itself and the candidate, or its pin lacks a version or a 64-hex `sha256` |
+| `restore-drill --record FILE` | a drill record, artifacts beside it | `restore-drill.json` | a required check is absent, duplicated, unknown or not `pass`, an artifact is missing, linked, outside the directory or differs from its `sha256`, a date is not real or lies after `--today`, or the scale is not `production_shaped` |
+| `findings --export FILE` | a complete tracker export | `findings.json` (`open_s1`, `open_s2`, provenance) | the export is partial, miscounted, older than `--max-age-days` (default 7) or future-dated, or a severity or status is not classified |
+| `run-to-run --previous DIR --candidate DIR` | two scorecard sets | `run-to-run.json` | the sets do not match, are byte-identical or hold no group with two seeds |
+| `coverage-paired --previous DIR --candidate DIR` | the same kind of sets | `coverage-paired.json` | as above, the matrix is not full, or there are fewer than two seeds |
+
+```sh
+ci/release-inputs.py release-base --tag v0.4.0 --repo .
+ci/release-inputs.py restore-drill --record drills/2026-12-14/drill.json
+ci/release-inputs.py findings --export exports/findings-2026-12-19.json
+ci/release-inputs.py run-to-run --previous sets/v0.4.0 --candidate sets/candidate \
+  --previous-release v0.4.0 --variant A9
+ci/release-inputs.py coverage-paired --previous sets/v0.4.0 --candidate sets/candidate \
+  --previous-release v0.4.0 --variant A9 --paired-snapshot-protocol
+```
+
+**Previous pin.** The baseline is read from the tag's own tree, never from the working tree, so
+the current pin cannot become its own baseline. Run it on a checkout that has the release tags.
+Commit the result only from an actual release.
+
+**Restore drill.** The record is JSON with exactly `version` (1), `kind` (`restore_drill`),
+`scale` (`production_shaped`) and `checks`. Each check has exactly `id`, `outcome` (`pass`),
+`completed_on`, `artifact` (a path below the record's directory: the retained log or output) and
+`sha256` of that artifact. The required ids follow the point-in-time restore of
+[`runbooks.md`](runbooks.md#backup-and-restore): `base_backup_wal_restored`,
+`migrate_no_pending`, `artifacts_reconciled`, `unknown_actions_reconciled`,
+`deletions_replayed`. `completed_on` of the output is the date of the last check. The gate
+still judges its age (90 days).
+
+**Findings.** The export is a JSON object `{"schema": "crawlx.findings-export/1", "tracker": NAME,
+"exported_on": DATE, "complete": true, "total": N, "findings": [{"id", "severity", "status"}]}`;
+other keys of a finding are ignored. Severity is `S1` to `S4`. `open`, `triaged` and `in_progress`
+are open; `resolved`, `closed`, `false_positive` and `duplicate` are closed. Any other status,
+such as an accepted risk, is refused until a person classifies it: it is never read as closed.
+
+**Scorecard sets.** A set is a directory of `Scorecard` JSON files (`schema_version` 1), one per run
+of the previous release or of the candidate, made with the same fixtures, seeds and profiles.
+`--variant` is required so ablations are not mixed; `--profile` narrows both sets further. Every
+file must parse without duplicate JSON members. Within the selected runs, duplicate fixture,
+seed, variant and profile combinations are refused. The selected sets must hold exactly the same
+runs. Byte-identical selected sets are refused even when unrelated variants differ. The outputs
+record the SHA-256 of each selected set and the previous release label (`--previous-release`).
+
+- `run-to-run`: for each fixture, variant and profile, the mean Jaccard of `coverage.exercised`
+  over every pair of different seeds, then the mean over those groups; the same for the previous set.
+- `coverage-paired`: `coverage.trusted` averaged per seed over the full fixture x seed matrix
+  (a missing cell is refused), paired by seed, candidate minus previous, with a 10,000-resample
+  95 % percentile bootstrap, the defaults of `crawlx_bench::stats`. The interval is a Python
+  bootstrap seeded with the first seed: reproducible from the file but not bit-identical to the
+  Rust one, and the Wilcoxon check is not computed (the gate does not read it).
+  Scorecards carry no snapshot digest, so `--paired-snapshot-protocol` is the operator's
+  declaration that both sets came from paired runs on restored snapshots; it
+  is recorded in the output and is not verified.
+
+Tests: `python3 -B -m unittest discover -s ci -p 'test_release_inputs_reports.py'`. They use generated
+inputs and temporary git repositories only.
 
 ### Recording suite results
 
@@ -193,7 +262,8 @@ Missing evidence stays blocking:
   complete 30-day execution window. No passing flake report is synthesized.
 - Shared-runner samples cannot replace reference-runner performance measurements. No connected
   producer supplies previous-release paired comparisons, the staging soak, a completed restore
-  drill, severity-classified security findings or release model calibration.
+  drill, severity-classified security findings or release model calibration. `ci/release-inputs.py`
+  can write those files from real inputs, but no workflow supplies the inputs.
 - The previous-release pin baseline must come from an actual release, not a copy of the current
   pin. A candidate-browser canary report does not establish the complete Chromium upgrade suite.
 - Same-seed G1 traces do not depend on how many proposals go stale. A proposal dropped before it

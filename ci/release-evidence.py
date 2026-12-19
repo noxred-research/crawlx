@@ -31,20 +31,25 @@ MISSING = {
     'suites/criterion_gates.json': 'bench-nightly runs only on schedules and uploads raw samples. '
         'No reference runner with pinned CPU governor and isolated cores is configured; '
         'shared-runner trends must not become a passing release measurement.',
-    'findings.json': 'No severity-classified security-finding tracker export is connected to this workflow. '
+    'findings.json': 'No severity-classified security-finding tracker export is connected to this workflow '
+        '(ci/release-inputs.py findings imports one). '
         'An image vulnerability scan cannot establish zero open S1/S2 findings.',
-    'run-to-run.json': 'No previous-release/candidate different-seed comparison producer is connected.',
-    'coverage-paired.json': 'No paired restored-snapshot previous-release/candidate coverage comparison is connected.',
+    'run-to-run.json': 'No previous-release/candidate scorecard sets are connected to this workflow '
+        '(ci/release-inputs.py run-to-run compares two matching sets).',
+    'coverage-paired.json': 'No paired restored-snapshot previous-release/candidate scorecard sets are connected '
+        'to this workflow (ci/release-inputs.py coverage-paired).',
     'soak-report.json': 'No 24-hour PostgreSQL staging soak with scheduled faults runs in this workflow. '
         'Short chaos or memory samples are not substituted.',
-    'restore-drill.json': 'No completed production-shaped restore drill exports its actual completion date.',
+    'restore-drill.json': 'No completed production-shaped restore drill record is connected '
+        '(ci/release-inputs.py restore-drill needs every check of an actual drill).',
     'flake-report.json': 'Unit and browser jobs export separate histories. No merge of their retry-classified '
         'executions into a complete 30-day PR-suite window is connected. Raw histories are retained, '
         'not relabeled as a complete passing flake-rate report.',
     'g3-report.json': 'No release model calibration/shadow producer is connected. This item applies only '
         'when release-gate is explicitly called with --model-tier-changed.',
     'bench/baselines/release-base.json (repository)': 'The previous-release pin baseline must be committed '
-        'from an actual release. The current pin is never copied as its own baseline.',
+        'from an actual release (ci/release-inputs.py release-base --tag, read from that tag). '
+        'The current pin is never copied as its own baseline.',
 }
 
 

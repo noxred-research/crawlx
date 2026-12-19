@@ -8,6 +8,14 @@ project is pre-1.0; minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- `ci/release-inputs.py` writes the release-gate evidence files that had no producer: the previous
+  release's Chromium pin baseline from its tag, the restore-drill date from a drill whose required
+  checks all passed, open S1/S2 counts from a complete tracker export, and the different-seed and
+  paired-coverage comparisons from two matching scorecard sets. It refuses missing or inconsistent
+  input and writes nothing then, so those items stay `unmeasured`. See `docs/ops/release-gates.md`.
+
 ### Changed
 
 - `mcp audit-verify`, `audit-summary` and `audit-review` now require a regular file, including for
