@@ -9,6 +9,7 @@ production qualification is in progress; see the [README](../../README.md#releas
 |---|---|
 | [`runbooks.md`](runbooks.md) | Numbered runbooks RB-01 to RB-12 (stuck crawl, unknown-outcome reconciliation, browser crash loop, lease storm, model provider failure, object-store outage, database failover, retention and ZDR cleanup, webhook backlog, hot target, emergency stop, SEV-1 containment), one card per alert rule, the `crawlx admin` command table, the independent safety auditor, backup, restore and rollback |
 | [`release-gates.md`](release-gates.md) | The release-gate checklist computed by CI from evidence files (`release-gate check`), its items, thresholds, evidence layout and waivers |
+| [`release-verification.md`](release-verification.md) | `ci/verify-release.py`: read-only check of a published source release (file names, checksums, SBOM, source archive, attestations bound to the repository and tag) and the recorded result per tag |
 | [`flaky-tests.md`](flaky-tests.md) | Flake handling: one classifying rerun, quarantine to the nightly suite after 3 events in 14 days, the 30-day flake rate and the `flake-report` tool |
 | [`storage-backends.md`](storage-backends.md) | Database engines (PostgreSQL, MariaDB, SQLite): URLs, what each provides, pool size and statement timeout, startup refusals, Compose overlays, chart values |
 | [`backends.md`](backends.md) | Backend support matrix (relational, object store, Valkey/Redis, search, ClickHouse, Kafka, RabbitMQ), namespacing on shared instances and the new delivery destination kinds |
