@@ -527,6 +527,29 @@ and digests independently, then checks WACZ ZIP64 metadata, resource fixity, CDX
 ordering and exact gzip-member ranges. This bounded fixture does not establish
 general renderer compatibility, large-collection performance or release acceptance.
 
+## Independent offline archive validator (always on in CI)
+
+`ci/validate-archive.py` is a Python-standard-library validator that shares no code with the
+Rust archive codec. The `archive_independent_validator` storage integration target feeds it
+WARC shards and a WACZ package written by the real writers, then feeds it corrupted copies.
+It runs with the workspace tests (`unit`, `rust-latest`) and needs only a local `python3`;
+set `CRAWLX_ARCHIVE_VALIDATOR_PYTHON` to use another interpreter. A missing interpreter fails
+the test; it never skips. Nothing is installed or fetched.
+
+The validator re-derives gzip member boundaries (CRC32 and length verified, decompression
+bounded), WARC framing and required fields, block and payload digests (HTTP payload extent from
+the message itself), revisit baselines, ZIP entry safety, storage method and ZIP64 headers,
+resource fixity, manifest and manifest-digest agreement, CDXJ ordering, lookup keys, timestamps,
+status, digest and exact member ranges, index coverage, and page entry points. To check a file
+by hand:
+
+    python3 -B ci/validate-archive.py warc shard.warc.gz [more.warc.gz ...]
+    python3 -B ci/validate-archive.py wacz package.wacz
+
+Exit 0 prints a JSON summary; exit 1 prints `invalid: <reason>`. This is a bounded synthetic
+fixture and corruption matrix; it does not establish third-party renderer compatibility or
+large-collection behaviour. The optional `warcio` check above stays separate.
+
 ## Dataset delivery and source-memory operations
 
 Feed destinations remain operator-registered IDs; imports and page content cannot

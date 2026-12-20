@@ -10,6 +10,9 @@ project is pre-1.0; minor versions may contain breaking changes.
 
 ### Added
 
+- `ci/validate-archive.py`, an independent standard-library WARC and WACZ validator, now runs in the
+  workspace tests against real writer output and rejects a matrix of corrupted copies. It needs only a local
+  `python3` and no network. See `docs/ops/README.md`.
 - `ci/release-inputs.py` writes the release-gate evidence files that had no producer: the previous
   release's Chromium pin baseline from its tag, the restore-drill date from a drill whose required
   checks all passed, open S1/S2 counts from a complete tracker export, and the different-seed and
