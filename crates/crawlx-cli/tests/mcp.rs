@@ -1534,6 +1534,33 @@ async fn audit_review_reads_a_finished_log_without_configuration_or_services() {
     assert!(stdout.contains(&format!("Records: {records}")), "{stdout}");
     assert!(stdout.ends_with('\n') && !stdout.ends_with("\n\n"), "{stdout:?}");
 
+    let markdown = review_command(&[log_arg, "--markdown"], dir.path())
+        .output()
+        .unwrap();
+    assert!(markdown.status.success(), "{markdown:?}");
+    assert!(markdown.stderr.is_empty());
+    let markdown = String::from_utf8(markdown.stdout).unwrap();
+    assert!(
+        markdown.starts_with("# Audit review\n\nProduct: crawler\n\nInput: Verified local audit chain.\n\n"),
+        "{markdown}"
+    );
+    assert!(
+        markdown.contains(&format!(
+            "| Records | {records} |\n| Bytes | {} |\n",
+            on_disk.len()
+        )),
+        "{markdown}"
+    );
+    assert!(
+        markdown.ends_with("\n\nOrigin and completeness: unknown.\n"),
+        "{markdown:?}"
+    );
+    assert!(!markdown.ends_with("\n\n\n"), "{markdown:?}");
+    let again = review_command(&[log_arg, "--markdown"], dir.path())
+        .output()
+        .unwrap();
+    assert_eq!(again.stdout, markdown.as_bytes());
+
     let json = review_command(&[log_arg, "--json"], dir.path()).output().unwrap();
     assert!(json.status.success(), "{json:?}");
     assert!(json.stderr.is_empty());
@@ -1577,6 +1604,16 @@ fn audit_review_accepts_a_portable_report_of_any_product() {
     assert!(stdout.contains("Product: proxy"), "{stdout}");
     assert!(stdout.contains("Records: 7"), "{stdout}");
 
+    let markdown = review_command(&[file_arg, "--report", "--markdown"], dir.path())
+        .output()
+        .unwrap();
+    assert!(markdown.status.success(), "{markdown:?}");
+    assert!(markdown.stderr.is_empty());
+    assert_eq!(
+        String::from_utf8(markdown.stdout).unwrap(),
+        "# Audit review\n\nProduct: proxy\n\nInput: Validated portable report. Source chain not checked.\n\n| Measure | Count |\n| --- | ---: |\n| Records | 7 |\n| Bytes | 2048 |\n| OK | 3 |\n| Error | 2 |\n| Refused | 1 |\n| Other | 1 |\n\nOther includes every record outside the three named outcomes. Records are not unique calls.\n\nOrigin and completeness: unknown.\n"
+    );
+
     // without `--report` the same file is a (broken) audit log, not a report
     let as_log = review_command(&[file_arg], dir.path()).output().unwrap();
     assert!(!as_log.status.success());
@@ -1610,6 +1647,8 @@ async fn audit_review_failures_exit_non_zero_with_a_fixed_message_and_no_output(
     let oversize = dir.path().join("sentinel-big.json");
     std::fs::write(&oversize, format!("{REVIEW_REPORT}{}", " ".repeat(4096))).unwrap();
     let missing = dir.path().join("sentinel-missing.jsonl");
+    let link = dir.path().join("sentinel-link.jsonl");
+    std::os::unix::fs::symlink(&log, &link).unwrap();
 
     let cases: Vec<(String, Vec<&str>)> = vec![
         (missing.to_str().unwrap().to_owned(), vec![]),
@@ -1624,6 +1663,18 @@ async fn audit_review_failures_exit_non_zero_with_a_fixed_message_and_no_output(
             vec!["--report", "--json"],
         ),
         (oversize.to_str().unwrap().to_owned(), vec!["--report"]),
+        (
+            oversize.to_str().unwrap().to_owned(),
+            vec!["--report", "--markdown"],
+        ),
+        (missing.to_str().unwrap().to_owned(), vec!["--markdown"]),
+        (tampered.to_str().unwrap().to_owned(), vec!["--markdown"]),
+        (extra.to_str().unwrap().to_owned(), vec!["--report", "--markdown"]),
+        (
+            inconsistent.to_str().unwrap().to_owned(),
+            vec!["--report", "--markdown"],
+        ),
+        (link.to_str().unwrap().to_owned(), vec!["--markdown"]),
     ];
     for (path, flags) in &cases {
         let mut args = vec![path.as_str()];
@@ -1640,6 +1691,40 @@ async fn audit_review_failures_exit_non_zero_with_a_fixed_message_and_no_output(
     }
     // the broken inputs stayed as they were
     assert_eq!(std::fs::read_to_string(&log).unwrap(), text);
+}
+
+#[test]
+fn audit_review_markdown_and_json_are_mutually_exclusive() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("report.json");
+    std::fs::write(&file, REVIEW_REPORT).unwrap();
+    for flags in [["--json", "--markdown"], ["--markdown", "--json"]] {
+        let mut args = vec![file.to_str().unwrap(), "--report"];
+        args.extend(flags);
+        let output = review_command(&args, dir.path()).output().unwrap();
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        assert!(output.stdout.is_empty(), "{output:?}");
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(stderr.contains("cannot be used with"), "{stderr}");
+        assert!(!stderr.contains(file.to_str().unwrap()), "{stderr}");
+    }
+}
+
+#[test]
+fn audit_review_markdown_of_an_empty_log_is_not_a_workload_claim() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("empty.jsonl");
+    std::fs::write(&log, b"").unwrap();
+    let output = review_command(&[log.to_str().unwrap(), "--markdown"], dir.path())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.contains("| Records | 0 |\n| Bytes | 0 |\n"), "{stdout}");
+    assert!(
+        stdout.contains("\n\nNo records. This does not establish workload success.\n\n"),
+        "{stdout}"
+    );
 }
 
 #[test]

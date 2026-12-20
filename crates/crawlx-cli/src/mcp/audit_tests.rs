@@ -643,12 +643,38 @@ async fn review(path: &Path, flags: &[&str]) -> (anyhow::Result<ExitCode>, Strin
 }
 
 #[test]
-fn audit_review_takes_a_path_and_two_opt_in_flags() {
+fn audit_review_takes_a_path_and_three_opt_in_flags() {
     let parsed = Wrapper::try_parse_from(["crawlx-mcp", "audit-review", "/tmp/log"]).unwrap();
     assert!(matches!(
         parsed.args.command,
-        Some(McpCommand::Review { ref path, report: false, json: false }) if path == Path::new("/tmp/log")
+        Some(McpCommand::Review { ref path, report: false, json: false, markdown: false })
+            if path == Path::new("/tmp/log")
     ));
+    let parsed = Wrapper::try_parse_from([
+        "crawlx-mcp",
+        "audit-review",
+        "/tmp/r.json",
+        "--markdown",
+        "--report",
+    ])
+    .unwrap();
+    assert!(matches!(
+        parsed.args.command,
+        Some(McpCommand::Review {
+            report: true,
+            json: false,
+            markdown: true,
+            ..
+        })
+    ));
+    for order in [["--json", "--markdown"], ["--markdown", "--json"]] {
+        assert!(Wrapper::try_parse_from(
+            ["crawlx-mcp", "audit-review", "/tmp/r.json"]
+                .into_iter()
+                .chain(order)
+        )
+        .is_err());
+    }
     let parsed =
         Wrapper::try_parse_from(["crawlx-mcp", "audit-review", "/tmp/r.json", "--report", "--json"]).unwrap();
     assert!(matches!(
@@ -656,6 +682,7 @@ fn audit_review_takes_a_path_and_two_opt_in_flags() {
         Some(McpCommand::Review {
             report: true,
             json: true,
+            markdown: false,
             ..
         })
     ));
@@ -691,13 +718,23 @@ async fn audit_review_of_a_report_prints_the_renderer_text_and_one_line_ending()
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("report.json");
     std::fs::write(&file, REPORT).unwrap();
-    for (flags, json) in [(&["--report"][..], false), (&["--report", "--json"][..], true)] {
+    for (flags, format) in [
+        (&["--report"][..], audit_review::Format::Text),
+        (&["--report", "--json"][..], audit_review::Format::Json),
+        (&["--report", "--markdown"][..], audit_review::Format::Markdown),
+    ] {
+        let json = format == audit_review::Format::Json;
         let (code, text) = review(&file, flags).await;
         assert_eq!(code.unwrap(), ExitCode::SUCCESS);
-        let expected = audit_review::render(&file, true, json).unwrap();
+        let expected = audit_review::render(&file, true, format).unwrap();
         assert_eq!(text, format!("{expected}\n"));
         assert!(!text.ends_with("\n\n"), "{text:?}");
-        if json {
+        if format == audit_review::Format::Markdown {
+            assert!(
+                text.starts_with("# Audit review\n\nProduct: browser\n\n"),
+                "{text}"
+            );
+        } else if json {
             let value: Value = serde_json::from_str(&text).unwrap();
             assert_eq!(value["product"], json!("browser"));
             assert_eq!(value["records"], json!(9));

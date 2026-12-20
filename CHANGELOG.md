@@ -10,6 +10,11 @@ project is pre-1.0; minor versions may contain breaking changes.
 
 ### Added
 
+- `crawlx mcp audit-review PATH [--report] --markdown` prints the same validated counts as one fixed
+  Markdown document with a table, the input basis and an origin and completeness caveat, for example
+  `crawlx mcp audit-review review.json --report --markdown > review.md`. It cannot be combined with
+  `--json`, adds no text from the input and, like the other formats, prints nothing on failure. Text and
+  JSON output are unchanged.
 - `ci/validate-archive.py`, an independent standard-library WARC and WACZ validator, now runs in the
   workspace tests against real writer output and rejects a matrix of corrupted copies. It needs only a local
   `python3` and no network. See `docs/ops/README.md`.

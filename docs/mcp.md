@@ -418,7 +418,7 @@ limit. Equal logs give equal summaries.
 ### Reviewing
 
 ```
-crawlx mcp audit-review PATH [--report] [--json]
+crawlx mcp audit-review PATH [--report] [--json | --markdown]
 ```
 
 A fixed, counts-only review of one finished audit log, or of one portable report that any of CrawlX,
@@ -453,6 +453,43 @@ except `product`:
 {"schema_version":1,"product":"crawler","records":120,"bytes":61440,"ok":57,"error":2,"refused":1,"other":60}
 ```
 
+`--markdown` prints one fixed Markdown document of the same counts, for a ticket or a file, and one line ending.
+It cannot be combined with `--json`; the two together are a usage error and print nothing. The headings, table
+rows and caveat are fixed, and only the product label and the integers vary:
+
+```
+crawlx mcp audit-review review.json --report --markdown > review.md
+```
+
+```
+# Audit review
+
+Product: proxy
+
+Input: Validated portable report. Source chain not checked.
+
+| Measure | Count |
+| --- | ---: |
+| Records | 7 |
+| Bytes | 2048 |
+| OK | 3 |
+| Error | 2 |
+| Refused | 1 |
+| Other | 1 |
+
+Other includes every record outside the three named outcomes. Records are not unique calls.
+
+Origin and completeness: unknown.
+```
+
+`Input` is `Verified local audit chain.` for a log and `Validated portable report. Source chain not checked.`
+for `--report`. Neither claims who produced the counts or that the log was whole, and an empty input prints the
+note that it does not establish workload success. Markdown is for reading, not an exchange format: use `--json`
+to pass counts on. The command writes only to standard output. Write to a fresh file outside the directory of the
+source, with a restrictive mode (for example `umask 077`), and never redirect onto the input, which the shell
+truncates before the review starts. A failed review prints nothing, but the shell can still leave an empty file
+behind. Counts can show activity levels: apply the source's retention and access rules to saved copies.
+
 `--report` reads a portable report instead of a log: a file of at most 4096 bytes holding exactly one JSON
 object with these eight fields. `product` is `crawler`, `browser` or `proxy`; the other fields are the integers
 above. It must have no other field, no duplicate field and no other document, `schema_version` must be `1`,
@@ -467,7 +504,7 @@ Restrict reports to the same audience and retention period as the source log.
 * **Failures.** A missing, unreadable, non-regular, oversized, malformed or broken file, and an invalid report,
   exit `2` with one fixed message on standard error (for example `error: cannot verify local audit log`) and nothing on
   standard output. No message holds the path or any text of the file, and the file is never changed.
-* **Counts, not billing.** Neither the text nor the JSON infers calls, tokens, costs or users from records or
+* **Counts, not billing.** None of the text, JSON or Markdown infers calls, tokens, costs or users from records or
   bytes.
 
 A report from another product is checked and printed with the same rules; `Product` names the product that wrote

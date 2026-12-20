@@ -277,7 +277,7 @@ integration calls and what is not served: [docs/integrations.md](docs/integratio
 configured in the [reference](docs/reference.md#mcp-server); `--surface native` serves a capability-scoped
 inspection and control catalog ([MCP server](docs/mcp.md)). Give an agent a least-privilege key
 (`crawlx serve --api-key TENANT=KEY:agent`) and record every call with `crawlx mcp --audit-log PATH`;
-`crawlx mcp audit-verify PATH` checks the chain, `crawlx mcp audit-summary PATH` prints a content-free summary and `crawlx mcp audit-review PATH [--report] [--json]` a fixed counts-only review of a verified log or portable report. Model-assisted specifications, plans, evidence extraction,
+`crawlx mcp audit-verify PATH` checks the chain, `crawlx mcp audit-summary PATH` prints a content-free summary and `crawlx mcp audit-review PATH [--report] [--json | --markdown]` a fixed counts-only review of a verified log or portable report. Model-assisted specifications, plans, evidence extraction,
 surface triage and summaries are described in [AI-native features](docs/ai.md).
 
 ## Output

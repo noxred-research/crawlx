@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use super::super::audit::{line_hash, Audit, CallInfo, GENESIS};
+use super::super::audit_review::Format;
 use super::super::catalog::{Capability, ENTRIES};
 use super::super::native::Native;
 use super::super::protocol::RpcError;
@@ -315,7 +316,7 @@ fn a_missing_a_directory_and_a_pipe_are_errors_not_summaries() {
                 audit::verify(path).unwrap_err().kind(),
                 io::ErrorKind::InvalidInput
             );
-            assert!(super::super::audit_review::render(path, true, true).is_err());
+            assert!(super::super::audit_review::render(path, true, Format::Json).is_err());
         }
         tx.send(()).unwrap();
     });
@@ -333,15 +334,15 @@ fn offline_readers_reject_links_to_valid_inputs() {
     symlink(&path, &log_link).unwrap();
     assert!(audit::verify(&log_link).is_err());
     assert!(summarize(&log_link).is_err());
-    assert!(render(&log_link, false, true).is_err());
+    assert!(render(&log_link, false, Format::Json).is_err());
 
     let report = dir.path().join("report.json");
     let report_link = dir.path().join("latest.json");
-    let counts = render(&path, false, true).unwrap();
+    let counts = render(&path, false, Format::Json).unwrap();
     std::fs::write(&report, &counts).unwrap();
-    assert_eq!(render(&report, true, true).unwrap(), counts);
+    assert_eq!(render(&report, true, Format::Json).unwrap(), counts);
     symlink(report, &report_link).unwrap();
-    assert!(render(&report_link, true, true).is_err());
+    assert!(render(&report_link, true, Format::Json).is_err());
 }
 
 /// Every offline reader over `path`: verify, summary and both review modes.
@@ -350,8 +351,8 @@ fn read_everywhere(path: &Path) -> (Verification, Summary, String, String) {
     (
         audit::verify(path).unwrap(),
         summarize(path).unwrap(),
-        render(path, false, false).unwrap(),
-        render(path, false, true).unwrap(),
+        render(path, false, Format::Text).unwrap(),
+        render(path, false, Format::Json).unwrap(),
     )
 }
 
@@ -365,12 +366,12 @@ fn a_hard_link_to_a_regular_file_is_accepted() {
     std::fs::hard_link(&path, &linked).unwrap();
     assert_eq!(read_everywhere(&linked), read_everywhere(&path));
     let report = dir.path().join("report.json");
-    std::fs::write(&report, render(&path, false, true).unwrap()).unwrap();
+    std::fs::write(&report, render(&path, false, Format::Json).unwrap()).unwrap();
     let report_link = dir.path().join("hard-report.json");
     std::fs::hard_link(&report, &report_link).unwrap();
     assert_eq!(
-        render(&report_link, true, true).unwrap(),
-        render(&report, true, true).unwrap()
+        render(&report_link, true, Format::Json).unwrap(),
+        render(&report, true, Format::Json).unwrap()
     );
 }
 
@@ -382,7 +383,7 @@ fn a_symlinked_parent_directory_is_accepted() {
     let (dir, path) = log_path();
     mixed_log(&path);
     let report = dir.path().join("report.json");
-    std::fs::write(&report, render(&path, false, true).unwrap()).unwrap();
+    std::fs::write(&report, render(&path, false, Format::Json).unwrap()).unwrap();
     let elsewhere = tempfile::tempdir().unwrap();
     let parent = elsewhere.path().join("parent");
     symlink(dir.path(), &parent).unwrap();
@@ -391,8 +392,8 @@ fn a_symlinked_parent_directory_is_accepted() {
         read_everywhere(&path)
     );
     assert_eq!(
-        render(&parent.join("report.json"), true, true).unwrap(),
-        render(&report, true, true).unwrap()
+        render(&parent.join("report.json"), true, Format::Json).unwrap(),
+        render(&report, true, Format::Json).unwrap()
     );
     // only the final component is policed: a link there is still refused
     let last = elsewhere.path().join("last.jsonl");
@@ -414,8 +415,10 @@ fn a_device_node_is_rejected_without_reading_it() {
                 io::ErrorKind::InvalidInput
             );
             assert_eq!(summarize(path).unwrap_err().kind(), io::ErrorKind::InvalidInput);
-            for (report, json) in [(false, false), (false, true), (true, false), (true, true)] {
-                assert!(render(path, report, json).is_err());
+            for report in [false, true] {
+                for format in [Format::Text, Format::Json, Format::Markdown] {
+                    assert!(render(path, report, format).is_err());
+                }
             }
         }
         tx.send(()).unwrap();

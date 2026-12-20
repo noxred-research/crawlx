@@ -70,10 +70,103 @@ fn empty_input_is_not_an_empty_workload() -> Result<(), &'static str> {
     Ok(())
 }
 
+#[test]
+fn markdown_is_a_fixed_document_of_validated_counts() -> Result<(), &'static str> {
+    let counts = decode(SAMPLE.as_bytes())?;
+    assert_eq!(
+        counts.markdown("Validated portable report. Source chain not checked."),
+        "# Audit review\n\nProduct: crawler\n\nInput: Validated portable report. Source chain not checked.\n\n| Measure | Count |\n| --- | ---: |\n| Records | 10 |\n| Bytes | 9100 |\n| OK | 1 |\n| Error | 2 |\n| Refused | 3 |\n| Other | 4 |\n\nOther includes every record outside the three named outcomes. Records are not unique calls.\n\nOrigin and completeness: unknown."
+    );
+    let empty = SAMPLE
+        .replace("\"records\":10", "\"records\":0")
+        .replace("\"bytes\":9100", "\"bytes\":0")
+        .replace(
+            "\"ok\":1,\"error\":2,\"refused\":3,\"other\":4",
+            "\"ok\":0,\"error\":0,\"refused\":0,\"other\":0",
+        );
+    let markdown = decode(empty.as_bytes())?.markdown("x");
+    assert!(markdown.contains("\n\nNo records. This does not establish workload success.\n\n"));
+    assert!(markdown.contains("| Records | 0 |\n| Bytes | 0 |\n"));
+    Ok(())
+}
+
+mod portable_report {
+    #![allow(clippy::unwrap_used)]
+
+    use super::super::{render, Format, INVALID, MAX_REPORT_BYTES};
+    use super::SAMPLE;
+    use serde_json::Value;
+
+    const BASIS: &str = "Input: Validated portable report. Source chain not checked.\n";
+
+    fn write(dir: &tempfile::TempDir, bytes: &[u8]) -> std::path::PathBuf {
+        let path = dir.path().join("report.json");
+        std::fs::write(&path, bytes).unwrap();
+        path
+    }
+
+    #[test]
+    fn every_producer_matches_json_and_repeats_byte_for_byte() {
+        let dir = tempfile::tempdir().unwrap();
+        for product in ["crawler", "browser", "proxy"] {
+            let input = SAMPLE.replace("crawler", product);
+            let path = write(&dir, input.as_bytes());
+            let markdown = render(&path, true, Format::Markdown).unwrap();
+            assert_eq!(markdown, render(&path, true, Format::Markdown).unwrap());
+            assert_eq!(std::fs::read(&path).unwrap(), input.as_bytes());
+            let value: Value = serde_json::from_str(&render(&path, true, Format::Json).unwrap()).unwrap();
+            assert!(markdown.starts_with(&format!("# Audit review\n\nProduct: {product}\n\n{BASIS}")));
+            for (label, name) in [
+                ("Records", "records"),
+                ("Bytes", "bytes"),
+                ("OK", "ok"),
+                ("Error", "error"),
+                ("Refused", "refused"),
+                ("Other", "other"),
+            ] {
+                assert!(
+                    markdown.contains(&format!("| {label} | {} |\n", value[name])),
+                    "{label}: {markdown}"
+                );
+            }
+            assert!(markdown.ends_with("\n\nOrigin and completeness: unknown."));
+            assert!(!markdown.contains("native") && !markdown.contains("chain verified"));
+        }
+    }
+
+    #[test]
+    fn the_report_byte_boundary_holds_for_markdown() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut input = SAMPLE.as_bytes().to_vec();
+        input.resize(MAX_REPORT_BYTES, b' ');
+        assert!(render(&write(&dir, &input), true, Format::Markdown).is_ok());
+        input.push(b' ');
+        assert_eq!(
+            render(&write(&dir, &input), true, Format::Markdown),
+            Err("cannot read portable audit report")
+        );
+    }
+
+    #[test]
+    fn forged_markup_unknown_fields_and_bad_totals_produce_no_document() {
+        let dir = tempfile::tempdir().unwrap();
+        for (old, new) in [
+            ("crawler", "crawler](http://x)<script>"),
+            ("crawler", "# injected"),
+            ("\"ok\":1", "\"ok\":1,\"note\":\"SENTINEL\""),
+            ("\"other\":4", "\"other\":5"),
+        ] {
+            let bad = SAMPLE.replace(old, new);
+            let path = write(&dir, bad.as_bytes());
+            assert_eq!(render(&path, true, Format::Markdown), Err(INVALID), "{new}");
+        }
+    }
+}
+
 mod native_log {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-    use super::super::{decode, native, render, UNVERIFIED};
+    use super::super::{decode, native, render, Format, UNVERIFIED};
     use crate::mcp::audit::{line_hash, GENESIS};
     use crate::mcp::audit_summary::MAX_LOG_BYTES;
     use serde_json::{json, Value};
@@ -149,10 +242,10 @@ mod native_log {
         let on_disk = std::fs::read(&path).unwrap();
         assert!(String::from_utf8_lossy(&on_disk).contains(SENTINEL));
 
-        let text = render(&path, false, false).unwrap();
+        let text = render(&path, false, Format::Text).unwrap();
         assert_no_leak(&text, &dir);
         assert!(text.starts_with("Product: crawler\nRecords: 6\n"), "{text}");
-        let json = render(&path, false, true).unwrap();
+        let json = render(&path, false, Format::Json).unwrap();
         assert_no_leak(&json, &dir);
         let value: Value = serde_json::from_str(&json).unwrap();
         let mut keys: Vec<&str> = value.as_object().unwrap().keys().map(String::as_str).collect();
@@ -226,26 +319,26 @@ mod native_log {
             inputs.push((name, broken));
         }
         for (name, input) in &inputs {
-            for json in [false, true] {
+            for format in [Format::Text, Format::Json, Format::Markdown] {
                 // one fixed message: no totals, no sizes, no path, no file text
-                assert_eq!(render(input, false, json), Err(UNVERIFIED), "{name} json={json}");
+                assert_eq!(render(input, false, format), Err(UNVERIFIED), "{name} {format:?}");
             }
         }
         // the intact log still reviews: the failures above come from the inputs
-        assert!(render(&path, false, true).is_ok());
+        assert!(render(&path, false, Format::Json).is_ok());
     }
 
     #[test]
     fn an_empty_log_is_a_counted_zero_and_not_a_workload_claim() {
         let (_dir, path) = log_path();
         std::fs::write(&path, b"").unwrap();
-        let json = render(&path, false, true).unwrap();
+        let json = render(&path, false, Format::Json).unwrap();
         assert_eq!(
             json,
             r#"{"schema_version":1,"product":"crawler","records":0,"bytes":0,"ok":0,"error":0,"refused":0,"other":0}"#
         );
         assert!(decode(json.as_bytes()).is_ok());
-        let text = render(&path, false, false).unwrap();
+        let text = render(&path, false, Format::Text).unwrap();
         assert!(
             text.starts_with("Product: crawler\nRecords: 0\nBytes: 0\n"),
             "{text}"
@@ -282,5 +375,36 @@ mod native_log {
         };
         assert!(decode(report(MAX_LOG_BYTES).as_bytes()).is_ok());
         assert!(decode(report(MAX_LOG_BYTES + 1).as_bytes()).is_err());
+    }
+
+    #[test]
+    fn markdown_of_a_verified_log_matches_json_and_hides_free_text() {
+        let (dir, path) = log_path();
+        sentinel_log(&path);
+        let markdown = render(&path, false, Format::Markdown).unwrap();
+        assert_no_leak(&markdown, &dir);
+        assert_eq!(markdown, render(&path, false, Format::Markdown).unwrap());
+        let size = std::fs::metadata(&path).unwrap().len();
+        assert_eq!(
+            markdown,
+            format!(
+                "# Audit review\n\nProduct: crawler\n\nInput: Verified local audit chain.\n\n| Measure | Count |\n| --- | ---: |\n| Records | 6 |\n| Bytes | {size} |\n| OK | 1 |\n| Error | 1 |\n| Refused | 1 |\n| Other | 3 |\n\nOther includes every record outside the three named outcomes. Records are not unique calls.\n\nOrigin and completeness: unknown."
+            )
+        );
+    }
+
+    #[test]
+    fn markdown_of_an_empty_log_is_not_a_workload_claim() {
+        let (_dir, path) = log_path();
+        std::fs::write(&path, b"").unwrap();
+        let markdown = render(&path, false, Format::Markdown).unwrap();
+        assert!(
+            markdown.contains("| Records | 0 |\n| Bytes | 0 |\n| OK | 0 |"),
+            "{markdown}"
+        );
+        assert!(
+            markdown.contains("\n\nNo records. This does not establish workload success.\n\nOrigin"),
+            "{markdown}"
+        );
     }
 }
