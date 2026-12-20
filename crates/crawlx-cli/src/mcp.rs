@@ -100,7 +100,7 @@ pub enum McpCommand {
     },
     /// Review the aggregate counts of one finished MCP audit log or one portable report, offline:
     /// records, bytes and how the records ended, as fixed rows (`--json`: one compact JSON
-    /// object). The log is verified end to end first; any failure prints a fixed message, no
+    /// object; `--markdown`: one fixed Markdown document). The log is verified end to end first; any failure prints a fixed message, no
     /// partial totals, and exits non-zero. Reads one local file; needs no configuration,
     /// credentials or service. A report states counts only, not who produced them.
     #[command(name = "audit-review")]
@@ -112,8 +112,11 @@ pub enum McpCommand {
         #[arg(long)]
         report: bool,
         /// Print one compact JSON object instead of text.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "markdown")]
         json: bool,
+        /// Print one fixed Markdown document of the counts instead of text.
+        #[arg(long)]
+        markdown: bool,
     },
 }
 
@@ -274,8 +277,13 @@ pub(crate) async fn run(args: McpArgs, out: &mut dyn Write) -> anyhow::Result<Ex
     match &args.command {
         Some(McpCommand::AuditVerify { path }) => return audit_verify(path, out),
         Some(McpCommand::AuditSummary { path }) => return print_audit_summary(path, out),
-        Some(McpCommand::Review { path, report, json }) => {
-            return print_audit_review(path, *report, *json, out);
+        Some(McpCommand::Review {
+            path,
+            report,
+            json,
+            markdown,
+        }) => {
+            return print_audit_review(path, *report, review_format(*json, *markdown), out);
         }
         None => {}
     }
@@ -324,10 +332,27 @@ pub(crate) async fn run(args: McpArgs, out: &mut dyn Write) -> anyhow::Result<Ex
 /// command. Nothing but the one named file is read.
 pub(crate) fn offline_review(args: &McpArgs, out: &mut dyn Write) -> Option<anyhow::Result<ExitCode>> {
     match &args.command {
-        Some(McpCommand::Review { path, report, json }) => {
-            Some(print_audit_review(path, *report, *json, out))
-        }
+        Some(McpCommand::Review {
+            path,
+            report,
+            json,
+            markdown,
+        }) => Some(print_audit_review(
+            path,
+            *report,
+            review_format(*json, *markdown),
+            out,
+        )),
         _ => None,
+    }
+}
+
+/// The output format of `audit-review`; clap has already refused both flags together.
+const fn review_format(json: bool, markdown: bool) -> audit_review::Format {
+    match (json, markdown) {
+        (true, _) => audit_review::Format::Json,
+        (_, true) => audit_review::Format::Markdown,
+        _ => audit_review::Format::Text,
     }
 }
 
@@ -336,10 +361,10 @@ pub(crate) fn offline_review(args: &McpArgs, out: &mut dyn Write) -> Option<anyh
 fn print_audit_review(
     path: &std::path::Path,
     report: bool,
-    json: bool,
+    format: audit_review::Format,
     out: &mut dyn Write,
 ) -> anyhow::Result<ExitCode> {
-    let text = audit_review::render(path, report, json).map_err(anyhow::Error::msg)?;
+    let text = audit_review::render(path, report, format).map_err(anyhow::Error::msg)?;
     writeln!(out, "{text}")?;
     Ok(ExitCode::SUCCESS)
 }

@@ -16,9 +16,7 @@
 use super::audit::{self, Verification};
 use super::catalog::Capability;
 use serde_json::Value;
-use std::fs::File;
 use std::io::{self, Read as _};
-use std::os::unix::fs::MetadataExt as _;
 use std::path::Path;
 
 /// Largest log, in bytes, the summary reads. A bigger file is refused instead of read: rotate
@@ -165,20 +163,10 @@ pub(crate) fn summarize(path: &Path) -> io::Result<Summary> {
     summarize_with_limit(path, MAX_LOG_BYTES)
 }
 
-fn summarize_with_limit(path: &Path, limit: u64) -> io::Result<Summary> {
+pub(super) fn summarize_with_limit(path: &Path, limit: u64) -> io::Result<Summary> {
     let invalid = |message: String| io::Error::new(io::ErrorKind::InvalidInput, message);
-    // a pipe or device would block or never end: look before opening
-    let seen = std::fs::metadata(path)?;
-    if !seen.is_file() {
-        return Err(invalid("it is not a regular file".to_owned()));
-    }
-    let file = File::open(path)?;
-    let opened = file.metadata()?;
-    if !opened.is_file() || (opened.dev(), opened.ino()) != (seen.dev(), seen.ino()) {
-        return Err(invalid("it is not a regular file".to_owned()));
-    }
-    // the size at this moment: a log that is still growing is read up to here only
-    let length = opened.len();
+    // A log that is still growing is read only up to the opening length.
+    let (file, length) = audit::open_input(path)?;
     if length > limit {
         return Err(invalid(format!(
             "it is {length} bytes, more than the {limit} bytes a summary reads; rotate the log or use audit-verify"

@@ -9,6 +9,7 @@ production qualification is in progress; see the [README](../../README.md#releas
 |---|---|
 | [`runbooks.md`](runbooks.md) | Numbered runbooks RB-01 to RB-12 (stuck crawl, unknown-outcome reconciliation, browser crash loop, lease storm, model provider failure, object-store outage, database failover, retention and ZDR cleanup, webhook backlog, hot target, emergency stop, SEV-1 containment), one card per alert rule, the `crawlx admin` command table, the independent safety auditor, backup, restore and rollback |
 | [`release-gates.md`](release-gates.md) | The release-gate checklist computed by CI from evidence files (`release-gate check`), its items, thresholds, evidence layout and waivers |
+| [`release-verification.md`](release-verification.md) | `ci/verify-release.py`: read-only check of a published source release (file names, checksums, SBOM, source archive, attestations bound to the repository and tag) and the recorded result per tag |
 | [`flaky-tests.md`](flaky-tests.md) | Flake handling: one classifying rerun, quarantine to the nightly suite after 3 events in 14 days, the 30-day flake rate and the `flake-report` tool |
 | [`storage-backends.md`](storage-backends.md) | Database engines (PostgreSQL, MariaDB, SQLite): URLs, what each provides, pool size and statement timeout, startup refusals, Compose overlays, chart values |
 | [`backends.md`](backends.md) | Backend support matrix (relational, object store, Valkey/Redis, search, ClickHouse, Kafka, RabbitMQ), namespacing on shared instances and the new delivery destination kinds |
@@ -24,7 +25,7 @@ production qualification is in progress; see the [README](../../README.md#releas
 | Deployment | [`deploy/helm/crawlx/`](../../deploy/helm/crawlx/Chart.yaml), [`deploy/k8s/`](../../deploy/k8s/README.md), [`docker/`](../../docker/) |
 | Operator commands | `crawlx admin ...`, `crawlx inspect trail <run-id>`, `crawlx healthcheck`, `crawlx config check`, `crawlx migrate`; the command table is in [`runbooks.md`](runbooks.md#before-any-runbook) |
 | Runbooks, backup, restore, rollback | [`runbooks.md`](runbooks.md) |
-| MCP audit log checks | `crawlx mcp audit-verify PATH` (chain), `crawlx mcp audit-summary PATH` (content-free counts, offline) and `crawlx mcp audit-review PATH [--report] [--json]` (fixed counts-only review that needs no configuration, secret or service); see [MCP audit log](../mcp.md#audit-log) |
+| MCP audit log checks | `crawlx mcp audit-verify PATH` (chain), `crawlx mcp audit-summary PATH` (content-free counts, offline) and `crawlx mcp audit-review PATH [--report] [--json | --markdown]` (fixed counts-only review that needs no configuration, secret or service); see [MCP audit log](../mcp.md#audit-log) |
 | Safety, retention and secret behavior | [`../design/safety-model.md`](../design/safety-model.md), [`../design/data-and-secrets.md`](../design/data-and-secrets.md) |
 
 ## Storage engines
@@ -525,6 +526,29 @@ and the approved local package path. The fixture checks WARC record types, paylo
 and digests independently, then checks WACZ ZIP64 metadata, resource fixity, CDXJ
 ordering and exact gzip-member ranges. This bounded fixture does not establish
 general renderer compatibility, large-collection performance or release acceptance.
+
+## Independent offline archive validator (always on in CI)
+
+`ci/validate-archive.py` is a Python-standard-library validator that shares no code with the
+Rust archive codec. The `archive_independent_validator` storage integration target feeds it
+WARC shards and a WACZ package written by the real writers, then feeds it corrupted copies.
+It runs with the workspace tests (`unit`, `rust-latest`) and needs only a local `python3`;
+set `CRAWLX_ARCHIVE_VALIDATOR_PYTHON` to use another interpreter. A missing interpreter fails
+the test; it never skips. Nothing is installed or fetched.
+
+The validator re-derives gzip member boundaries (CRC32 and length verified, decompression
+bounded), WARC framing and required fields, block and payload digests (HTTP payload extent from
+the message itself), revisit baselines, ZIP entry safety, storage method and ZIP64 headers,
+resource fixity, manifest and manifest-digest agreement, CDXJ ordering, lookup keys, timestamps,
+status, digest and exact member ranges, index coverage, and page entry points. To check a file
+by hand:
+
+    python3 -B ci/validate-archive.py warc shard.warc.gz [more.warc.gz ...]
+    python3 -B ci/validate-archive.py wacz package.wacz
+
+Exit 0 prints a JSON summary; exit 1 prints `invalid: <reason>`. This is a bounded synthetic
+fixture and corruption matrix; it does not establish third-party renderer compatibility or
+large-collection behaviour. The optional `warcio` check above stays separate.
 
 ## Dataset delivery and source-memory operations
 

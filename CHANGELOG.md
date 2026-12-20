@@ -8,6 +8,37 @@ project is pre-1.0; minor versions may contain breaking changes.
 
 ## [Unreleased]
 
+### Added
+
+- `crawlx mcp audit-review PATH [--report] --markdown` prints the same validated counts as one fixed
+  Markdown document with a table, the input basis and an origin and completeness caveat, for example
+  `crawlx mcp audit-review review.json --report --markdown > review.md`. It cannot be combined with
+  `--json`, adds no text from the input and, like the other formats, prints nothing on failure. Text and
+  JSON output are unchanged.
+- `ci/validate-archive.py`, an independent standard-library WARC and WACZ validator, now runs in the
+  workspace tests against real writer output and rejects a matrix of corrupted copies. It needs only a local
+  `python3` and no network. See `docs/ops/README.md`.
+- `ci/release-inputs.py` writes the release-gate evidence files that had no producer: the previous
+  release's Chromium pin baseline from its tag, the restore-drill date from a drill whose required
+  checks all passed, open S1/S2 counts from a complete tracker export, and the different-seed and
+  paired-coverage comparisons from two matching scorecard sets. It refuses missing or inconsistent
+  input and writes nothing then, so those items stay `unmeasured`. See `docs/ops/release-gates.md`.
+
+### Changed
+
+- `mcp audit-verify`, `audit-summary` and `audit-review` now require a regular file, including for
+  portable reports. Pass the retained filename instead of a `latest` symlink. A hard link to a regular
+  file and a path through a symlinked directory are still accepted. The audit log and these commands
+  are Unix-only (tested on Linux); see `docs/mcp.md`.
+
+### Upgrade notes
+
+- Canonical JSON and JSONL stored by a version before 0.4.0 can fail approval since the name/value redaction
+  fix: a record such as `{"name":"Authorization","value":"..."}` with an unmasked value is now refused. Do not
+  edit or re-sign the stored file in place. Regenerate a scrubbed derivative from the source, then compute new
+  digests from the derivative. Until then, withhold the affected output; do not bypass the redaction check.
+  A `null` value stays approved as it was.
+
 ## [0.4.0] - 2026-12-18
 
 Source release only. No binaries, container images or crates.io packages are published.

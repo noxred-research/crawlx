@@ -668,12 +668,32 @@ pub(crate) struct Verification {
     pub(crate) broken: Option<(u64, &'static str)>,
 }
 
+/// Open a direct regular file and return its length at open time.
+pub(super) fn open_input(path: &Path) -> io::Result<(File, u64)> {
+    use rustix::fs::{open, Mode, OFlags};
+
+    let invalid = || io::Error::new(io::ErrorKind::InvalidInput, "it is not a regular file");
+    let seen = std::fs::symlink_metadata(path)?;
+    if !seen.is_file() {
+        return Err(invalid());
+    }
+    // A replacement link or FIFO must not redirect or stall the open before we check identity.
+    let flags = OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK;
+    let file = File::from(open(path, flags, Mode::empty())?);
+    let opened = file.metadata()?;
+    if !opened.is_file() || (opened.dev(), opened.ino()) != (seen.dev(), seen.ino()) {
+        return Err(invalid());
+    }
+    Ok((file, opened.len()))
+}
+
 /// Recompute every hash of the log at `path` and check every link.
 ///
 /// # Errors
 /// When the file cannot be opened or read.
 pub(crate) fn verify(path: &Path) -> io::Result<Verification> {
-    scan(File::open(path)?, |_, _| {})
+    let (file, _) = open_input(path)?;
+    scan(file, |_, _| {})
 }
 
 /// Check the log in `source` line by line, exactly as [`verify`] does, and hand every line that

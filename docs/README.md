@@ -44,6 +44,7 @@ CrawlX is pre-1.0. Production qualification is in progress; see the
 | [Object storage](ops/object-storage.md) | Object-store profiles, the key prefix and the deployment claim that stops shared prefixes from deleting each other's artifacts |
 | [Backends](ops/backends.md) | Support matrix, namespacing on shared instances, and delivery to OpenSearch, Elasticsearch, ClickHouse, Kafka and RabbitMQ |
 | [Release gates](ops/release-gates.md) | The release-gate checklist, its evidence files and the waiver format |
+| [Verifying a release](ops/release-verification.md) | Check a published source release's checksums, SBOM and attestations; recorded result per tag |
 | [Operator runbooks](ops/runbooks.md) | Runbooks RB-01 to RB-12, alert cards, the `crawlx admin` command table, backup, restore and rollback |
 
 ## Project

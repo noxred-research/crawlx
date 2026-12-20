@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use super::super::audit::{line_hash, Audit, CallInfo, GENESIS};
+use super::super::audit_review::Format;
 use super::super::catalog::{Capability, ENTRIES};
 use super::super::native::Native;
 use super::super::protocol::RpcError;
@@ -306,9 +307,123 @@ fn a_missing_a_directory_and_a_pipe_are_errors_not_summaries() {
     assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
     assert!(error.to_string().contains("not a regular file"), "{error}");
     let fifo = dir.path().join("pipe");
-    std::process::Command::new("mkfifo").arg(&fifo).status().unwrap();
-    // would block forever if it were opened
-    assert_eq!(summarize(&fifo).unwrap_err().kind(), io::ErrorKind::InvalidInput);
+    rustix::fs::mkfifoat(rustix::fs::CWD, &fifo, rustix::fs::Mode::RUSR).unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for path in [dir.path(), fifo.as_path()] {
+            assert_eq!(summarize(path).unwrap_err().kind(), io::ErrorKind::InvalidInput);
+            assert_eq!(
+                audit::verify(path).unwrap_err().kind(),
+                io::ErrorKind::InvalidInput
+            );
+            assert!(super::super::audit_review::render(path, true, Format::Json).is_err());
+        }
+        tx.send(()).unwrap();
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+}
+
+#[test]
+fn offline_readers_reject_links_to_valid_inputs() {
+    use super::super::audit_review::render;
+    use std::os::unix::fs::symlink;
+
+    let (dir, path) = log_path();
+    mixed_log(&path);
+    let log_link = dir.path().join("latest");
+    symlink(&path, &log_link).unwrap();
+    assert!(audit::verify(&log_link).is_err());
+    assert!(summarize(&log_link).is_err());
+    assert!(render(&log_link, false, Format::Json).is_err());
+
+    let report = dir.path().join("report.json");
+    let report_link = dir.path().join("latest.json");
+    let counts = render(&path, false, Format::Json).unwrap();
+    std::fs::write(&report, &counts).unwrap();
+    assert_eq!(render(&report, true, Format::Json).unwrap(), counts);
+    symlink(report, &report_link).unwrap();
+    assert!(render(&report_link, true, Format::Json).is_err());
+}
+
+/// Every offline reader over `path`: verify, summary and both review modes.
+fn read_everywhere(path: &Path) -> (Verification, Summary, String, String) {
+    use super::super::audit_review::render;
+    (
+        audit::verify(path).unwrap(),
+        summarize(path).unwrap(),
+        render(path, false, Format::Text).unwrap(),
+        render(path, false, Format::Json).unwrap(),
+    )
+}
+
+#[test]
+fn a_hard_link_to_a_regular_file_is_accepted() {
+    use super::super::audit_review::render;
+
+    let (dir, path) = log_path();
+    mixed_log(&path);
+    let linked = dir.path().join("hard.jsonl");
+    std::fs::hard_link(&path, &linked).unwrap();
+    assert_eq!(read_everywhere(&linked), read_everywhere(&path));
+    let report = dir.path().join("report.json");
+    std::fs::write(&report, render(&path, false, Format::Json).unwrap()).unwrap();
+    let report_link = dir.path().join("hard-report.json");
+    std::fs::hard_link(&report, &report_link).unwrap();
+    assert_eq!(
+        render(&report_link, true, Format::Json).unwrap(),
+        render(&report, true, Format::Json).unwrap()
+    );
+}
+
+#[test]
+fn a_symlinked_parent_directory_is_accepted() {
+    use super::super::audit_review::render;
+    use std::os::unix::fs::symlink;
+
+    let (dir, path) = log_path();
+    mixed_log(&path);
+    let report = dir.path().join("report.json");
+    std::fs::write(&report, render(&path, false, Format::Json).unwrap()).unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    let parent = elsewhere.path().join("parent");
+    symlink(dir.path(), &parent).unwrap();
+    assert_eq!(
+        read_everywhere(&parent.join("audit.jsonl")),
+        read_everywhere(&path)
+    );
+    assert_eq!(
+        render(&parent.join("report.json"), true, Format::Json).unwrap(),
+        render(&report, true, Format::Json).unwrap()
+    );
+    // only the final component is policed: a link there is still refused
+    let last = elsewhere.path().join("last.jsonl");
+    symlink(parent.join("audit.jsonl"), &last).unwrap();
+    assert!(summarize(&last).is_err());
+}
+
+#[test]
+fn a_device_node_is_rejected_without_reading_it() {
+    use super::super::audit_review::render;
+
+    let device = Path::new("/dev/null");
+    assert!(!std::fs::metadata(device).unwrap().is_file());
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for path in [device, Path::new("/dev/zero")] {
+            assert_eq!(
+                audit::verify(path).unwrap_err().kind(),
+                io::ErrorKind::InvalidInput
+            );
+            assert_eq!(summarize(path).unwrap_err().kind(), io::ErrorKind::InvalidInput);
+            for report in [false, true] {
+                for format in [Format::Text, Format::Json, Format::Markdown] {
+                    assert!(render(path, report, format).is_err());
+                }
+            }
+        }
+        tx.send(()).unwrap();
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
 }
 
 #[test]
