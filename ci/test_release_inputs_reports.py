@@ -329,11 +329,10 @@ class FindingsTests(Workspace):
         self.refused('YYYY-MM-DD')
 
 
-def scorecard(fixture, seed, exercised, trusted, variant='A9', profile='read_only', **changes):
-    value = {'schema_version': 1, 'fixture': fixture, 'seed': seed, 'variant': variant, 'profile': profile,
-             'coverage': {'exercised': sorted(exercised), 'trusted': trusted}}
-    value.update(changes)
-    return value
+def scorecard(fixture, run_number, exercised, trusted, variant='A9', profile='read_only'):
+    """A public benchmark fixture: the seed is a small deterministic run number."""
+    return {'schema_version': 1, 'fixture': fixture, 'seed': run_number, 'variant': variant,
+            'profile': profile, 'coverage': {'exercised': sorted(exercised), 'trusted': trusted}}
 
 
 class ScorecardSetTests(Workspace):
@@ -344,16 +343,18 @@ class ScorecardSetTests(Workspace):
         self.previous = self.root / 'previous'
         self.candidate = self.root / 'candidate'
 
-    def put(self, directory, cards):
+    def put(self, directory, scorecards):
         directory.mkdir(exist_ok=True)
-        for index, card in enumerate(cards):
-            (directory / f'card-{index:03}.json').write_text(json.dumps(card))
+        for index, row in enumerate(scorecards):
+            self.assertLessEqual(row.keys(), {'schema_version', 'fixture', 'seed', 'variant', 'profile', 'coverage'})
+            self.assertLessEqual(row.get('coverage', {}).keys(), {'trusted', 'exercised'})
+            (directory / f'scorecard-{index:03}.json').write_text(json.dumps(row))
 
     def matrix(self, shift, fixtures=('g02', 'g06'), variant='A9'):
         """Each seed exercises controls c0..c3 plus one seed-specific control; coverage rises by `shift`."""
-        return [scorecard(fixture, seed, {'c0', 'c1', 'c2', 'c3', f'seed-{seed}'}, 0.5 + 0.01 * seed + shift,
+        return [scorecard(fixture, run, {'c0', 'c1', 'c2', 'c3', f'seed-{run}'}, 0.5 + 0.01 * run + shift,
                           variant=variant)
-                for fixture in fixtures for seed in self.SEEDS]
+                for fixture in fixtures for run in self.SEEDS]
 
     def tool(self, command, *extra):
         return self.invoke(command, '--previous', self.previous, '--candidate', self.candidate,
