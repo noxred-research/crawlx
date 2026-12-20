@@ -128,6 +128,14 @@ Crawls must be reproducible from a seed.
   tests. Secret-detector fixtures build the value at runtime from split parts, with a comment that
   it is a synthetic canary, so secret scanners do not flag the repository.
 
+For a bounded orchestration regression run, export `CRAWLX_TEST_DATABASE_URL`
+pointing to a disposable PostgreSQL database with schema creation privileges and
+run `ci/orchestration-gate.sh`. It checks concurrent claims, reservation and
+retry limits, throttle feedback, delivery recovery, dataset isolation and
+browser-free privacy canaries. It fails on missing database configuration or
+missing named tests. This does not replace the scale, browser or full retention
+and tenant isolation suites.
+
 ## Documentation
 
 Update the relevant page under [`docs/`](docs/README.md) and add a [`CHANGELOG.md`](CHANGELOG.md)
