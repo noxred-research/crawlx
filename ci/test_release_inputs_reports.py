@@ -329,10 +329,10 @@ class FindingsTests(Workspace):
         self.refused('YYYY-MM-DD')
 
 
-def scorecard(fixture, run_number, exercised, trusted, variant='A9', profile='read_only'):
+def scorecard(fixture, run_number, exercised, coverage_ratio, variant='A9', profile='read_only'):
     """A public benchmark fixture: the seed is a small deterministic run number."""
     return {'schema_version': 1, 'fixture': fixture, 'seed': run_number, 'variant': variant,
-            'profile': profile, 'coverage': {'exercised': sorted(exercised), 'trusted': trusted}}
+            'profile': profile, 'coverage': {'exercised': sorted(exercised), 'trusted': coverage_ratio}}
 
 
 class ScorecardSetTests(Workspace):
